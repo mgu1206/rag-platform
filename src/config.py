@@ -51,7 +51,7 @@ RERANK_SCORE_THRESHOLD = float(os.environ.get("RERANK_SCORE_THRESHOLD", "0.2"))
 RERANK_GAP_THRESHOLD = float(os.environ.get("RERANK_GAP_THRESHOLD", "0.08"))
 
 # LLM (OpenCode server)
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:3000")
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:4096")
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai")
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-5.2")
 
@@ -68,3 +68,8 @@ WEB_PORT = int(os.environ.get("WEB_PORT", "7860"))
 # === 인덱싱 최적화 설정 ===
 EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "8"))
 OCR_WORKERS = int(os.environ.get("OCR_WORKERS", "4"))
+
+# Categorization (LLM 기반 문서 분류)
+CLASSIFY_LLM_BASE_URL = os.environ.get("CLASSIFY_LLM_BASE_URL", LLM_BASE_URL)
+CLASSIFY_LLM_MODEL = os.environ.get("CLASSIFY_LLM_MODEL", LLM_MODEL)
+CATEGORIZE_BATCH_SIZE = int(os.environ.get("CATEGORIZE_BATCH_SIZE", "30"))

@@ -1,0 +1,8 @@
+{
+  "name": "rag-platform",
+  "private": true,
+  "description": "RAG Platform - OpenCode LLM server dependency",
+  "dependencies": {
+    "opencode-ai": "*"
+  }
+}

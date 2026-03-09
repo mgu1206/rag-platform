@@ -52,8 +52,6 @@ from src.scanner import scan_documents
 from src.manifest import IndexManifest, compute_file_hash
 from src.loader import load_document
 from src.chunker import chunk_text
-from src.config import CONFLUENCE_URL, CONFLUENCE_MANIFEST
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -62,34 +60,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 CHUNKS_JSONL = INDEX_DIR / "chunks.jsonl"
-
-# Confluence manifest 캐시 (page_id → URL 매핑)
-_confluence_url_cache: dict[str, str] | None = None
-
-
-def _get_confluence_url(rel_path: str) -> str | None:
-    """rel_path에서 page_id를 추출하여 Confluence URL 반환.
-
-    rel_path 형식: confluence/{space_key}/{page_id}_{title}.md
-    """
-    global _confluence_url_cache
-    if _confluence_url_cache is None:
-        _confluence_url_cache = {}
-        if CONFLUENCE_MANIFEST.exists():
-            with open(CONFLUENCE_MANIFEST, "r", encoding="utf-8") as f:
-                cm = json.load(f)
-            base = CONFLUENCE_URL.rstrip("/")
-            for pid, info in cm.get("pages", {}).items():
-                sk = info.get("space_key", "")
-                _confluence_url_cache[pid] = f"{base}/spaces/{sk}/pages/{pid}"
-
-    # 파일명에서 page_id 추출: {page_id}_{title}.md
-    import re
-    filename = rel_path.rsplit("/", 1)[-1]  # e.g. "590880_개요.md"
-    m = re.match(r"^(\d+)_", filename)
-    if m:
-        return _confluence_url_cache.get(m.group(1))
-    return None
 EXTRACT_PROGRESS = INDEX_DIR / "extract_progress.json"
 DELTA_PATH = INDEX_DIR / "phase1_delta.json"  # 증분 Phase 2용 delta 파일
 
@@ -192,7 +162,7 @@ def _extract_one(entry: dict) -> tuple[dict, list[dict] | None, str | None]:
     abs_path = entry["abs_path"]
     doc_id = entry["doc_id"]
     rel_path = entry["rel_path"]
-    category = entry["category"]
+    category = entry.get("category", "General")
 
     # 대용량 파일 skip
     try:
@@ -216,12 +186,6 @@ def _extract_one(entry: dict) -> tuple[dict, list[dict] | None, str | None]:
         "category": category,
         "source_path": rel_path,
     }
-
-    # Confluence 문서이면 원본 페이지 URL 추가
-    if rel_path.startswith("confluence/"):
-        confluence_url = _get_confluence_url(rel_path)
-        if confluence_url:
-            metadata["confluence_url"] = confluence_url
 
     try:
         chunks = chunk_text(
@@ -325,7 +289,7 @@ def phase1_extract(targets: list[dict], hashes: dict[str, str],
                         "doc_id": entry["doc_id"],
                         "rel_path": rel_path,
                         "hash": hashes[rel_path],
-                        "category": entry["category"],
+                        "category": entry.get("category", "General"),
                         "text": safe_text,
                         "metadata": safe_meta,
                     }
@@ -850,25 +814,27 @@ def main() -> None:
         scanned = scan_documents(SOURCE_ROOT, RAGIGNORE_PATH)
         logger.info("스캔 결과: %d 파일", len(scanned))
 
-        # ── 1b. 카테고리 화이트리스트 필터 ──
+        # ── 1b. 카테고리 필터 (categorize_final.json) ──
         if CATEGORIZE_PATH.is_file():
             import json as _json
             with open(CATEGORIZE_PATH, "r", encoding="utf-8") as _f:
                 _cat = _json.load(_f)
-            _include_set = {
-                e["rel_path"].replace("\\", "/")
-                for e in _cat.get("include_files", [])
-            }
+            _files = _cat.get("files", {})
+            # Filter: only INCLUDE files, and apply category from categorization
             before = len(scanned)
-            scanned = [
-                e for e in scanned
-                if e["rel_path"] in _include_set
-                or e["rel_path"].startswith("confluence/")  # Confluence 페이지 categorize 필터 우회
-            ]
-            logger.info(
-                "카테고리 필터 적용: %d → %d 파일 (%d 제외)",
-                before, len(scanned), before - len(scanned),
-            )
+            filtered = []
+            for e in scanned:
+                info = _files.get(e["rel_path"])
+                if info is None:
+                    # Not categorized yet — include with default category
+                    filtered.append(e)
+                elif info.get("decision") == "EXCLUDE":
+                    continue  # Skip excluded files
+                else:
+                    e["category"] = info.get("category_label", "General")
+                    filtered.append(e)
+            scanned = filtered
+            logger.info("카테고리 필터 적용: %d → %d 파일", before, len(scanned))
 
         # ── 2. 매니페스트 + diff ──
         manifest = IndexManifest(MANIFEST_PATH)

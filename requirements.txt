@@ -1,14 +1,13 @@
---extra-index-url https://download.pytorch.org/whl/cu128
-torch
 sentence-transformers
 chromadb
 rank-bm25
 PyPDF2
 python-docx
-python-pptx
 openpyxl
 requests
+httpx
 fastapi
 uvicorn
 sse-starlette
 pathspec
+markitdown

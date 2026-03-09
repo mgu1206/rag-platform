@@ -15,11 +15,25 @@
 ## 요구사항
 
 - Python 3.11+
+- Node.js 20+ (OpenCode LLM 서버용)
 - NVIDIA GPU (6GB+ VRAM 권장)
 - CUDA 12.x
-- LLM 서버 (OpenAI API 호환 — 예: OpenCode, vLLM, Ollama)
 
 ## 설치
+
+### Windows (원클릭)
+
+```bash
+install.bat
+```
+
+`install.bat`이 다음을 자동 수행합니다:
+- Python 가상환경 생성 + 의존성 설치
+- GPU 감지 + PyTorch 설치 (CUDA/DirectML/CPU)
+- OpenCode LLM 서버 설치 + 인증
+- 바탕화면 바로가기 생성
+
+### 수동 설치
 
 ```bash
 # 1. 가상환경 생성
@@ -27,17 +41,23 @@ python -m venv .venv
 .venv\Scripts\activate  # Windows
 # source .venv/bin/activate  # Linux/macOS
 
-# 2. 의존성 설치
+# 2. Python 의존성 설치
 pip install -r requirements.txt
 
-# 3. 임베딩/리랭커 모델 다운로드
+# 3. OpenCode LLM 서버 설치
+npm install
+
+# 4. OpenCode 인증
+npx opencode auth login
+
+# 5. 임베딩/리랭커 모델 다운로드
 # models/ 디렉토리에 아래 모델을 배치하세요:
 #   - models/BGE-m3-ko      (dragonkue/BGE-m3-ko)
 #   - models/bge-reranker-v2-m3-ko  (dragonkue/bge-reranker-v2-m3-ko)
 # 또는 EMBEDDING_MODEL, RERANKER_MODEL 환경변수로 HuggingFace 모델명 지정
 
-# 4. 초기 설정 (대화형 위자드)
-python scripts/setup.py
+# 6. 서버 시작 → 웹 설정 마법사로 초기 설정
+python run_web.py
 ```
 
 `setup.py`가 다음을 수행합니다:
@@ -64,13 +84,13 @@ python scripts/build_index.py --phase 2   # 임베딩만
 ## 실행
 
 ```bash
-# 서버 시작
+# 서버 시작 (OpenCode + RAG Platform)
 python run_web.py
 # → http://localhost:7860
 
-# Windows: 백그라운드 시작/종료
-start.bat
-stop.bat
+# Windows: install.bat 사용 시
+# 바탕화면 'RAG Platform' 아이콘 더블클릭
+# → OpenCode (포트 3000) + RAG 서버 (포트 7860) 함께 시작
 ```
 
 ## CLI 질의
@@ -87,7 +107,7 @@ python scripts/query.py "검색할 질문"
 |---------|--------|------|
 | `SOURCE_ROOT` | `./source` | 소스 문서 경로 |
 | `COMPANY_NAME` | `사내` | 프롬프트에 사용할 회사명 |
-| `LLM_BASE_URL` | `http://localhost:3000` | LLM 서버 URL |
+| `LLM_BASE_URL` | `http://localhost:4096` | LLM 서버 URL |
 | `LLM_PROVIDER` | `openai` | LLM 제공자 |
 | `LLM_MODEL` | `gpt-5.2` | LLM 모델명 |
 | `EMBEDDING_MODEL` | `./models/BGE-m3-ko` | 임베딩 모델 경로 또는 HF 모델명 |

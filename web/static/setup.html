@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG Platform - 초기 설정</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=2">
+  <link rel="stylesheet" href="/static/css/setup.css?v=1">
+</head>
+<body>
+  <div class="setup-page">
+    <div class="setup-header">
+      <h1>RAG Platform</h1>
+      <p>초기 설정 마법사</p>
+    </div>
+
+    <!-- OpenCode Auth Required (hidden by default) -->
+    <div class="auth-banner" id="auth-banner" style="display:none; max-width:700px; width:100%;">
+      <div class="auth-icon">&#128274;</div>
+      <h2>LLM 서버 인증 필요</h2>
+      <p>OpenCode LLM 서버가 인증되지 않았습니다.<br>아래 버튼을 클릭하여 인증을 완료하세요.</p>
+      <button class="btn btn-primary" id="btn-opencode-auth" type="button">인증 시작</button>
+      <div class="auth-status" id="auth-status"></div>
+      <p class="form-hint" style="margin-top:16px">인증 완료 후 이 페이지가 자동으로 새로고침됩니다.</p>
+    </div>
+
+    <!-- Already configured banner (hidden by default) -->
+    <div class="configured-banner" id="configured-banner" style="display:none; max-width:700px; width:100%;">
+      <p>이미 설정이 완료되어 있습니다. 재설정하거나 채팅을 시작할 수 있습니다.</p>
+      <div class="banner-actions">
+        <a href="/" class="btn btn-primary">채팅 시작</a>
+        <button class="btn btn-secondary" id="btn-reconfigure">재설정</button>
+      </div>
+    </div>
+
+    <!-- Step Indicator -->
+    <div class="step-indicator" id="step-indicator">
+      <div class="step-dot active" data-step="1">1</div>
+      <div class="step-line" data-line="1"></div>
+      <div class="step-dot" data-step="2">2</div>
+      <div class="step-line" data-line="2"></div>
+      <div class="step-dot" data-step="3">3</div>
+      <div class="step-line" data-line="3"></div>
+      <div class="step-dot" data-step="4">4</div>
+      <div class="step-line" data-line="4"></div>
+      <div class="step-dot" data-step="5">5</div>
+    </div>
+
+    <!-- Setup Card -->
+    <div class="setup-card">
+
+      <!-- Step 1: Document Path -->
+      <div class="step-panel active" id="step-1">
+        <h2 class="step-title">문서 경로</h2>
+        <p class="step-description">인덱싱할 문서가 저장된 폴더를 선택하세요.</p>
+
+        <div class="form-group">
+          <label>문서 디렉토리 경로</label>
+          <div class="input-row">
+            <input type="text" class="form-input" id="doc-path" placeholder="폴더를 선택하세요" readonly>
+            <button class="btn btn-secondary" id="btn-browse" type="button">찾아보기</button>
+            <button class="btn btn-primary" id="btn-scan" type="button" disabled>스캔</button>
+          </div>
+          <div class="form-error" id="error-doc-path">경로를 선택해주세요.</div>
+        </div>
+
+        <!-- Folder Browser Panel -->
+        <div class="folder-browser" id="folder-browser" style="display:none;">
+          <div class="browser-toolbar">
+            <button class="browser-nav-btn" id="btn-browser-up" type="button" title="상위 폴더">&#8593; 상위</button>
+            <span class="browser-path" id="browser-current-path"></span>
+          </div>
+          <div class="browser-drives" id="browser-drives"></div>
+          <div class="browser-list" id="browser-list"></div>
+          <div class="browser-actions">
+            <button class="btn btn-primary btn-sm" id="btn-browser-select" type="button">이 폴더 선택</button>
+            <button class="btn btn-secondary btn-sm" id="btn-browser-cancel" type="button">취소</button>
+          </div>
+        </div>
+
+        <div class="scan-results" id="scan-results" style="display:none;">
+          <div class="scan-summary" id="scan-summary"></div>
+          <div class="category-list" id="scan-folder-list"></div>
+        </div>
+
+        <div class="step-nav">
+          <div class="nav-left"></div>
+          <div class="nav-right">
+            <button class="btn btn-primary" id="btn-next-1" type="button" disabled>다음</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: LLM Server Settings -->
+      <div class="step-panel" id="step-2">
+        <h2 class="step-title">LLM 모델 설정</h2>
+        <p class="step-description">문서 분류와 질의 응답에 사용할 LLM 모델을 선택하세요.</p>
+
+        <div class="llm-section">
+          <h3 class="section-subtitle">분류용 LLM <span class="badge badge-light">경량 모델 권장</span></h3>
+          <p class="form-hint" style="margin-bottom:12px">문서 카테고리 분류 및 필터링에 사용됩니다.</p>
+          <div class="form-group">
+            <label for="classify-llm-model">모델 선택</label>
+            <div class="select-row">
+              <select class="form-select" id="classify-llm-model">
+                <option value="" disabled selected>모델을 불러오는 중...</option>
+              </select>
+              <button class="btn btn-secondary btn-sm" id="btn-refresh-models" type="button" title="모델 목록 새로고침">&#8635;</button>
+            </div>
+            <div class="form-error" id="error-classify-model">분류용 모델을 선택해주세요.</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btn-test-classify-llm" type="button">연결 테스트</button>
+          <span class="test-result" id="test-classify-result"></span>
+        </div>
+
+        <div class="llm-section">
+          <h3 class="section-subtitle">질의용 LLM <span class="badge badge-accent">고성능 모델 권장</span></h3>
+          <p class="form-hint" style="margin-bottom:12px">RAG 질의 응답 및 쿼리 분해에 사용됩니다.</p>
+          <div class="form-group">
+            <label for="query-llm-model">모델 선택</label>
+            <select class="form-select" id="query-llm-model">
+              <option value="" disabled selected>모델을 불러오는 중...</option>
+            </select>
+            <div class="form-error" id="error-query-model">질의용 모델을 선택해주세요.</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btn-test-query-llm" type="button">연결 테스트</button>
+          <span class="test-result" id="test-query-result"></span>
+        </div>
+
+        <!-- 서버 URL (고급 — 기본 숨김) -->
+        <input type="hidden" id="classify-llm-url" value="http://localhost:4096">
+
+        <div class="form-error" id="error-llm">LLM 서버 설정을 완료해주세요.</div>
+
+        <div class="step-nav">
+          <div class="nav-left">
+            <button class="btn btn-secondary" type="button" data-prev="1">이전</button>
+          </div>
+          <div class="nav-right">
+            <button class="btn btn-primary" id="btn-next-2" type="button">다음</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Embedding Model -->
+      <div class="step-panel" id="step-3">
+        <h2 class="step-title">임베딩 모델</h2>
+        <p class="step-description">문서 임베딩 및 리랭킹에 사용할 모델을 설정하세요.</p>
+
+        <div class="form-group">
+          <label for="embed-model">임베딩 모델</label>
+          <input type="text" class="form-input" id="embed-model" placeholder="dragonkue/BGE-m3-ko" value="dragonkue/BGE-m3-ko">
+          <p class="form-hint">HuggingFace 모델명 또는 로컬 경로</p>
+          <div class="form-error" id="error-embed-model">임베딩 모델명을 입력해주세요.</div>
+        </div>
+
+        <div class="form-group">
+          <label for="reranker-model">리랭커 모델</label>
+          <input type="text" class="form-input" id="reranker-model" placeholder="dragonkue/bge-reranker-v2-m3-ko" value="dragonkue/bge-reranker-v2-m3-ko">
+          <p class="form-hint">HuggingFace 모델명 또는 로컬 경로</p>
+          <div class="form-error" id="error-reranker-model">리랭커 모델명을 입력해주세요.</div>
+        </div>
+
+        <div class="step-nav">
+          <div class="nav-left">
+            <button class="btn btn-secondary" type="button" data-prev="2">이전</button>
+          </div>
+          <div class="nav-right">
+            <button class="btn btn-primary" id="btn-next-3" type="button">다음</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 4: Scan & Categorize -->
+      <div class="step-panel" id="step-4">
+        <h2 class="step-title">스캔 & 분류</h2>
+        <p class="step-description">문서를 스캔하고 카테고리를 분류합니다.</p>
+
+        <div class="scan-info" id="scan-info">
+          <div class="info-row"><span class="info-label">문서 경로</span><span class="info-value" id="cat-path">-</span></div>
+        </div>
+
+        <!-- 분류 모드 선택 -->
+        <div class="cat-mode-selector" id="cat-mode-selector">
+          <label class="cat-mode-option selected" data-mode="folder">
+            <input type="radio" name="cat-mode" value="folder" checked>
+            <div class="cat-mode-card">
+              <strong>폴더 기반 분류</strong>
+              <span class="cat-mode-desc">상위 폴더명을 카테고리로 사용합니다. 빠르고 간편합니다.</span>
+              <span class="cat-mode-badge fast">즉시</span>
+            </div>
+          </label>
+          <label class="cat-mode-option" data-mode="llm">
+            <input type="radio" name="cat-mode" value="llm">
+            <div class="cat-mode-card">
+              <strong>LLM 분류</strong>
+              <span class="cat-mode-desc">LLM이 파일명/경로를 분석하여 카테고리를 자동 부여합니다.</span>
+              <span class="cat-mode-badge llm" id="cat-mode-llm-model"></span>
+            </div>
+          </label>
+        </div>
+
+        <div id="categorize-controls">
+          <button class="btn btn-primary" id="btn-start-categorize" type="button">분류 시작</button>
+        </div>
+
+        <div class="progress-section" id="cat-progress-section" style="display:none;">
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="cat-progress-bar"></div>
+          </div>
+          <div class="progress-status" id="cat-progress-status">준비 중...</div>
+          <div class="log-area" id="cat-log-area"></div>
+        </div>
+
+        <div class="step-nav">
+          <div class="nav-left">
+            <button class="btn btn-secondary" type="button" data-prev="3">이전</button>
+          </div>
+          <div class="nav-right">
+            <button class="btn btn-primary" id="btn-next-4" type="button" disabled>다음</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 5: Results & Indexing -->
+      <div class="step-panel" id="step-5">
+        <h2 class="step-title">분류 결과 & 인덱싱</h2>
+        <p class="step-description">분류 결과를 확인하고 인덱싱을 시작하세요.</p>
+
+        <!-- Categorization summary -->
+        <div class="cat-summary" id="cat-summary">
+          <div class="cat-stat-row">
+            <span class="cat-stat"><strong id="cat-total">0</strong>개 파일</span>
+            <span class="cat-stat include"><strong id="cat-include">0</strong>개 포함</span>
+            <span class="cat-stat exclude"><strong id="cat-exclude">0</strong>개 제외</span>
+          </div>
+        </div>
+
+        <!-- Category list with checkboxes -->
+        <div class="category-toolbar">
+          <div class="select-actions">
+            <button type="button" id="btn-cat-select-all">전체 선택</button>
+            <button type="button" id="btn-cat-deselect-all">전체 해제</button>
+          </div>
+          <div class="selected-count" id="cat-selected-count">0개 선택됨</div>
+        </div>
+        <div class="category-list" id="cat-category-list"></div>
+
+        <!-- Settings summary -->
+        <table class="summary-table" id="summary-table" style="margin-top:20px;">
+          <tbody>
+            <tr><th>문서 경로</th><td id="sum-path">-</td></tr>
+            <tr><th>분류 LLM</th><td id="sum-classify-llm">-</td></tr>
+            <tr><th>질의 LLM</th><td id="sum-query-llm">-</td></tr>
+            <tr><th>임베딩 모델</th><td id="sum-embed">-</td></tr>
+            <tr><th>리랭커 모델</th><td id="sum-reranker">-</td></tr>
+          </tbody>
+        </table>
+
+        <div id="indexing-controls">
+          <button class="btn btn-primary" id="btn-start-index" type="button">인덱싱 시작</button>
+        </div>
+
+        <div class="progress-section" id="progress-section" style="display:none;">
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="progress-bar"></div>
+          </div>
+          <div class="progress-status" id="progress-status">준비 중...</div>
+          <div class="log-area" id="log-area"></div>
+        </div>
+
+        <div class="completion-message" id="completion-message" style="display:none;">
+          <div class="check-icon">&#10003;</div>
+          <h3>인덱싱 완료</h3>
+          <p>모든 문서가 성공적으로 인덱싱되었습니다.</p>
+          <a href="/" class="btn btn-success">채팅 시작</a>
+        </div>
+
+        <div class="step-nav" id="step-5-nav">
+          <div class="nav-left">
+            <button class="btn btn-secondary" type="button" data-prev="4">이전</button>
+          </div>
+          <div class="nav-right"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="/static/js/setup.js?v=1"></script>
+</body>
+</html>

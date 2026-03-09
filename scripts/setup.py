@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx", ".md"}
+from src.loader import SUPPORTED_EXTENSIONS
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -193,7 +194,7 @@ def prompt_company_name() -> str:
 
 def prompt_llm_url() -> str:
     """LLM 서버 URL 입력"""
-    default = "http://localhost:3000"
+    default = "http://localhost:4096"
     raw = input(f"\nLLM 서버 URL을 입력하세요 (기본값: {default}): ").strip()
     return raw if raw else default
 

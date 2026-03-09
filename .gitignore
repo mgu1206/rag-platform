@@ -16,6 +16,15 @@ index/manifest.json
 # 소스 문서
 source/
 
+# Node.js (OpenCode)
+node_modules/
+package-lock.json
+
+# 내부 런처 (install 시 생성)
+_start.bat
+_stop.bat
+_start.sh
+
 # 기타
 tessdata/
 *.log

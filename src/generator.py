@@ -306,7 +306,5 @@ class Generator:
                 "section": meta.get("section", ""),
                 "chunk_index": meta.get("chunk_index", 0),
             }
-            if meta.get("confluence_url"):
-                cite["confluence_url"] = meta["confluence_url"]
             citations.append(cite)
         return citations

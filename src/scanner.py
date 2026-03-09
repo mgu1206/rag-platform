@@ -28,30 +28,13 @@ def _make_doc_id(rel_path: str) -> str:
     return hashlib.sha256(rel_path.encode("utf-8")).hexdigest()[:12]
 
 
-def _extract_category(rel_path: str) -> str:
-    """상대경로에서 카테고리 추출.
-
-    일반 문서: 최상위 폴더명
-      예: "0. Quality Documents/1. QM/XCT-QM-001.pdf" → "0. Quality Documents"
-    Confluence 문서: "confluence/{space_key}"
-      예: "confluence/ModelX/123_PageTitle.md" → "confluence/ModelX"
-    루트 직하 파일 → "General"
-    """
-    parts = rel_path.replace("\\", "/").split("/")
-    if len(parts) <= 1:
-        return "General"
-    if parts[0] == "confluence" and len(parts) >= 3:
-        return f"confluence/{parts[1]}"
-    return parts[0]
-
-
 def scan_documents(
     source_root: Path,
     ragignore_path: Path | None = None,
 ) -> list[dict]:
     """SOURCE_ROOT를 재귀 스캔하여 지원 파일 목록 생성.
 
-    반환: [{"rel_path": str, "abs_path": Path, "category": str, "doc_id": str}, ...]
+    반환: [{"rel_path": str, "abs_path": Path, "doc_id": str}, ...]
     """
     source_root = Path(source_root)
     if not source_root.is_dir():
@@ -82,7 +65,6 @@ def scan_documents(
         results.append({
             "rel_path": rel_posix,
             "abs_path": abs_path,
-            "category": _extract_category(rel_posix),
             "doc_id": _make_doc_id(rel_posix),
         })
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>XCath Dobby</title>
+  <title>RAG Platform</title>
   <link rel="stylesheet" href="/static/css/style.css?v=2">
 </head>
 <body>
@@ -11,17 +11,103 @@
     <!-- Sidebar -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
-        <h1 class="logo">XCath Dobby</h1>
+        <h1 class="logo">RAG Platform</h1>
         <button class="btn-new-chat" id="btn-new-chat">+ 새 채팅</button>
       </div>
       <div class="session-list" id="session-list"></div>
+      <div class="sidebar-footer">
+        <button class="btn-admin" id="btn-admin" title="관리자 설정">⚙ 관리</button>
+      </div>
     </aside>
+
+    <!-- Admin Panel Overlay -->
+    <div class="admin-overlay" id="admin-overlay"></div>
+    <div class="admin-panel" id="admin-panel">
+      <div class="admin-panel-header">
+        <h2>관리자 패널</h2>
+        <button class="admin-close" id="admin-close" title="닫기">✕</button>
+      </div>
+      <div class="admin-panel-body">
+
+        <!-- 인덱스 상태 -->
+        <section class="admin-section">
+          <h3 class="admin-section-title">인덱스 상태</h3>
+          <div class="status-grid">
+            <div class="status-item">
+              <span class="status-label">문서 수</span>
+              <span class="status-value" id="stat-doc-count">-</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">청크 수</span>
+              <span class="status-value" id="stat-chunk-count">-</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">마지막 빌드</span>
+              <span class="status-value" id="stat-last-build">-</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">인덱스 크기</span>
+              <span class="status-value" id="stat-index-size">-</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 인덱싱 -->
+        <section class="admin-section">
+          <h3 class="admin-section-title">인덱싱</h3>
+          <div class="admin-btn-group">
+            <button class="admin-btn" id="btn-incremental">증분 인덱싱</button>
+            <button class="admin-btn admin-btn-danger" id="btn-full-rebuild">전체 재빌드</button>
+          </div>
+          <div class="index-progress" id="index-progress" style="display:none;">
+            <div class="index-progress-track">
+              <div class="index-progress-bar" id="index-progress-bar"></div>
+            </div>
+          </div>
+          <pre class="index-log" id="index-log" style="display:none;"></pre>
+        </section>
+
+        <!-- 설정 -->
+        <section class="admin-section">
+          <h3 class="admin-section-title">설정</h3>
+          <div class="admin-form">
+            <label class="admin-label">
+              <span>회사명 (company_name)</span>
+              <input type="text" class="admin-input" id="set-company-name" />
+            </label>
+            <label class="admin-label">
+              <span>LLM Base URL</span>
+              <input type="text" class="admin-input" id="set-llm-base-url" />
+            </label>
+            <label class="admin-label">
+              <span>LLM 모델</span>
+              <input type="text" class="admin-input" id="set-llm-model" />
+            </label>
+            <label class="admin-label">
+              <span>소스 루트 (source_root)</span>
+              <input type="text" class="admin-input" id="set-source-root" />
+            </label>
+            <div class="admin-form-actions">
+              <button class="admin-btn admin-btn-primary" id="btn-save-settings">저장</button>
+              <a href="/setup.html" class="admin-link">초기 설정으로 이동</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- 서버 종료 -->
+        <section class="admin-section">
+          <h3 class="admin-section-title">서버</h3>
+          <button class="admin-btn admin-btn-danger" id="btn-shutdown">서버 종료</button>
+        </section>
+
+      </div>
+    </div>
 
     <!-- Main chat area -->
     <main class="chat-area">
       <div class="messages" id="messages">
         <div class="empty-state" id="empty-state">
-          <h2>XCath Dobby</h2>
+          <h2>RAG Platform</h2>
           <p>사내 문서 기반 Q&amp;A 어시스턴트</p>
           <p class="hint">질문을 입력하여 시작하세요</p>
         </div>
@@ -44,6 +130,7 @@
   <script src="/static/js/storage.js?v=2"></script>
   <script src="/static/js/api.js?v=2"></script>
   <script src="/static/js/ui.js?v=2"></script>
+  <script src="/static/js/admin.js?v=2"></script>
   <script src="/static/js/app.js?v=2"></script>
 </body>
 </html>

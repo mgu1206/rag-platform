@@ -1,7 +1,8 @@
 """문서 텍스트 추출 모듈
 
-PDF: PyPDF2 → Tesseract OCR 병렬 (2단계 fallback)
-DOCX/PPTX/XLSX: MarkItDown (구조 보존 Markdown 변환)
+TXT/MD: 직접 읽기 (utf-8)
+DOC/DOCX/XLSX: MarkItDown (구조 보존 Markdown 변환)
+PDF: MarkItDown → PyPDF2 → Tesseract OCR (3단계 fallback)
 
 스캔 PDF 중 Tesseract OCR로도 텍스트 추출이 불가능한 경우,
 해당 파일은 빈 텍스트로 반환됩니다.
@@ -18,9 +19,9 @@ from markitdown import MarkItDown
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx", ".md"}
+SUPPORTED_EXTENSIONS = {".txt", ".md", ".doc", ".docx", ".xlsx", ".pdf"}
 
-# MarkItDown 인스턴스 (DOCX/PPTX/XLSX용, 싱글톤)
+# MarkItDown 인스턴스 (DOC/DOCX/XLSX/PDF용, 싱글톤)
 _markitdown = MarkItDown()
 
 
@@ -162,41 +163,31 @@ def _ocr_pdf(path: Path) -> tuple[str, list[str]]:
     return text, pages
 
 
-def _load_markdown(path: Path) -> dict:
-    """Markdown 파일(.md) 텍스트 로드.
-
-    반환: {"text": str}
-    """
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-        logger.info("Markdown 로드: %s (%d chars)", path.name, len(text))
-        return {"text": text.strip()}
-    except Exception as e:
-        logger.warning("Markdown 로드 실패 (%s): %s", path.name, e)
-        return {"text": ""}
+def _clean_markitdown_output(text: str) -> str:
+    """MarkItDown 출력에서 base64 인라인 이미지 제거."""
+    return re.sub(r"!\[.*?\]\(data:image/[^)]+\)", "", text)
 
 
-def _load_with_markitdown(path: Path) -> dict:
-    """MarkItDown으로 DOCX/PPTX/XLSX → Markdown 변환.
+def _convert_with_markitdown(path: Path) -> str:
+    """MarkItDown으로 DOC/DOCX/XLSX/PDF → Markdown 변환.
 
-    반환: {"text": str}
+    반환: str (변환된 텍스트, 실패 시 빈 문자열)
     """
     try:
         result = _markitdown.convert(str(path))
         text = result.text_content or ""
-        # base64 인라인 이미지 제거 (DOCX 내 이미지 → 불필요한 토큰 낭비)
-        text = re.sub(r"!\[.*?\]\(data:image/[^)]+\)", "", text)
+        text = _clean_markitdown_output(text)
         logger.info("MarkItDown 변환 완료: %s (%d chars)", path.name, len(text))
-        return {"text": text.strip()}
+        return text.strip()
     except Exception as e:
         logger.warning("MarkItDown 변환 실패 (%s): %s", path.name, e)
-        return {"text": ""}
+        return ""
 
 
 def load_document(path: Path) -> dict:
     """확장자 판별 후 적절한 로더 호출.
 
-    반환: {"text": str, "format": str, ...}
+    반환: {"text": str, "format": str, "path": str}
     """
     path = Path(path)
     ext = path.suffix.lower()
@@ -207,13 +198,16 @@ def load_document(path: Path) -> dict:
         )
 
     logger.info("문서 로드: %s (%s)", path.name, ext)
-    if ext == ".pdf":
-        result = load_pdf(path)
-    elif ext == ".md":
-        result = _load_markdown(path)
-    else:
-        # DOCX/PPTX/XLSX → MarkItDown (구조 보존 Markdown)
-        result = _load_with_markitdown(path)
-    result["format"] = ext.lstrip(".")
-    result["path"] = str(path)
-    return result
+
+    if ext in (".txt", ".md"):
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    elif ext in (".doc", ".docx", ".xlsx"):
+        text = _convert_with_markitdown(path)
+    elif ext == ".pdf":
+        text = _convert_with_markitdown(path)
+        if len(text.strip()) < 50:
+            # MarkItDown 실패 → PyPDF2 + Tesseract OCR fallback
+            pdf_result = load_pdf(path)
+            text = pdf_result["text"]
+
+    return {"text": text, "format": ext.lstrip("."), "path": str(path)}

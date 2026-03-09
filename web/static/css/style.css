@@ -112,6 +112,270 @@ html, body {
 .session-item:hover .btn-delete { display: block; }
 .session-item .btn-delete:hover { color: var(--danger); }
 
+/* ── Sidebar footer (admin button) ───────────── */
+.sidebar-footer {
+  padding: 8px;
+  border-top: 1px solid var(--sidebar-hover);
+}
+
+.btn-admin {
+  width: 100%;
+  padding: 10px;
+  background: transparent;
+  border: 1px solid var(--sidebar-hover);
+  color: var(--sidebar-text);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.15s;
+  text-align: left;
+}
+.btn-admin:hover { background: var(--sidebar-hover); }
+
+/* ── Admin Panel Overlay ────────────────────────── */
+.admin-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 900;
+}
+.admin-overlay.active { display: block; }
+
+/* ── Admin Panel Card ───────────────────────────── */
+.admin-panel {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 92vw;
+  max-width: 600px;
+  max-height: 85vh;
+  background: var(--chat-bg);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.25);
+  z-index: 1000;
+  overflow: hidden;
+  display: none;
+  flex-direction: column;
+}
+.admin-panel.active {
+  display: flex;
+}
+
+.admin-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.admin-panel-header h2 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin-close {
+  background: none;
+  border: none;
+  font-size: 20px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  line-height: 1;
+  transition: background 0.15s, color 0.15s;
+}
+.admin-close:hover {
+  background: var(--user-bg);
+  color: var(--text);
+}
+
+.admin-panel-body {
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* ── Admin Sections ─────────────────────────────── */
+.admin-section {
+  margin-bottom: 24px;
+}
+.admin-section:last-child { margin-bottom: 0; }
+
+.admin-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Status Grid ────────────────────────────────── */
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.status-item {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.status-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.status-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  margin-top: 2px;
+}
+
+/* ── Admin Buttons ──────────────────────────────── */
+.admin-btn-group {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.admin-btn {
+  padding: 8px 16px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+.admin-btn:hover:not(:disabled) {
+  background: var(--user-bg);
+  border-color: var(--text-muted);
+}
+.admin-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.admin-btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.admin-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.admin-btn-danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.admin-btn-danger:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+/* ── Index Progress ─────────────────────────────── */
+.index-progress {
+  margin-bottom: 8px;
+}
+
+.index-progress-track {
+  width: 100%;
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.index-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.index-log {
+  width: 100%;
+  max-height: 180px;
+  overflow-y: auto;
+  background: var(--sidebar-bg);
+  color: #a6e3a1;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0;
+}
+
+/* ── Admin Form ─────────────────────────────────── */
+.admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-label span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.admin-input {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.admin-input:focus {
+  border-color: var(--accent);
+}
+
+.admin-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.admin-link {
+  font-size: 13px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.admin-link:hover {
+  text-decoration: underline;
+}
+
 /* ── Chat area ───────────────────────────────── */
 .chat-area {
   flex: 1;

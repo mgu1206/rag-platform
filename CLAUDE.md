@@ -9,12 +9,18 @@ Korean-language RAG (Retrieval-Augmented Generation) system for internal documen
 ## Commands
 
 ```bash
-# Setup (first time)
+# One-click install + setup (Windows)
+install.bat                      # venv + deps + server + browser setup wizard
+
+# Manual setup
 python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-python scripts/setup.py          # Interactive wizard → generates .env
+python run_web.py                # Server starts in setup mode if .env missing
 
-# Indexing
+# CLI setup (alternative to web wizard)
+python scripts/setup.py          # Interactive CLI wizard → generates .env
+
+# Indexing (also available via web admin panel)
 python scripts/build_index.py --full    # Full rebuild
 python scripts/build_index.py           # Incremental (changed files only)
 python scripts/build_index.py --phase 1 # Text extraction only
@@ -55,8 +61,10 @@ Query → Retriever (Dense + BM25 + RRF) → Reranker (Cross-Encoder) → Genera
 
 ### Web Layer (`web/`)
 
-- **server.py** — FastAPI with session management, streaming SSE, static file serving. Handles zero-downtime index swap from `index/_pending/` on startup.
-- **static/** — Vanilla JS SPA (no framework). Uses marked.js for markdown rendering, LocalStorage for persistence.
+- **server.py** — FastAPI with dual-mode routing: serves `setup.html` when unconfigured, `index.html` when ready. Includes setup APIs (`/api/setup/*`), admin APIs (`/api/admin/*`), and chat APIs. Background indexing via subprocess with SSE progress streaming. Pipeline hot-reload after indexing.
+- **static/setup.html + setup.js + setup.css** — 5-step web setup wizard (document path → categories → LLM → embedding model → indexing with progress).
+- **static/index.html + admin.js** — Chat UI with admin panel overlay (index status, reindexing, settings management).
+- **static/** — Vanilla JS (no framework). Uses marked.js for markdown, LocalStorage for persistence.
 
 ### Indexing Pipeline (`scripts/build_index.py`)
 
@@ -77,3 +85,25 @@ Two-phase design for separating CPU-heavy extraction from GPU-heavy embedding:
 ## Language
 
 The codebase, documentation, and prompts are primarily in Korean. Variable names and code comments use English.
+
+## OpenCode LLM Server
+
+Bundled via `package.json` (`opencode-ai` npm package). Installed alongside the Python environment during `install.bat`.
+
+### Key API Endpoints (base: `http://localhost:4096`)
+- `GET /global/health` → `{ healthy: true, version: string }`
+- `GET /global/event` → SSE event stream (for event_bus.py)
+- `GET /config/providers` → `{ providers: {...}, default: {...} }` — available models
+- `GET /provider` → `{ all: Provider[], default: {...}, connected: string[] }` — auth status
+- `POST /session` → `{ id: string }` — create session
+- `GET /session/:id` → session details
+- `DELETE /session/:id` → delete session
+- `POST /session/:id/message` → send message, body: `{ model: { providerID, modelID }, parts: [{ type: "text", text, role }] }`
+- `POST /provider/{id}/oauth/authorize` → OAuth flow
+
+### Model Reference Format
+```json
+{ "providerID": "openai", "modelID": "gpt-5.2" }
+```
+
+Full docs: https://opencode.ai/docs/ko/server/
