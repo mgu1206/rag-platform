@@ -309,24 +309,37 @@ class ReindexRequest(BaseModel):
 _opencode_auth_process: subprocess.Popen | None = None
 
 
-async def _check_opencode_available() -> bool:
-    """OpenCode 서버가 인증되어 동작 중인지 확인"""
+async def _check_opencode_available() -> dict:
+    """OpenCode 서버 상태 확인.
+
+    Returns:
+        {"server_running": bool, "authenticated": bool, "providers": list[str]}
+    """
     env_vars = _parse_env_file()
     base_url = env_vars.get("LLM_BASE_URL", "http://localhost:4096").rstrip("/")
+    result = {"server_running": False, "authenticated": False, "providers": []}
     try:
         async with httpx.AsyncClient() as client:
-            # OpenCode 전용 헬스 체크
             resp = await client.get(f"{base_url}/global/health", timeout=5.0)
-            if resp.status_code == 200:
-                return True
-            # 폴백: provider 연결 상태 확인
+            if resp.status_code != 200:
+                return result
+            result["server_running"] = True
+
+            # provider 연결 상태 확인
             resp = await client.get(f"{base_url}/provider", timeout=5.0)
             if resp.status_code == 200:
                 data = resp.json()
-                return len(data.get("connected", [])) > 0
-            return False
+                connected = data.get("connected", [])
+                if isinstance(connected, list) and len(connected) > 0:
+                    result["authenticated"] = True
+                    result["providers"] = [
+                        p.get("name", p.get("id", "unknown"))
+                        if isinstance(p, dict) else str(p)
+                        for p in connected
+                    ]
+            return result
     except Exception:
-        return False
+        return result
 
 
 def _require_opencode():
@@ -357,11 +370,13 @@ def _require_opencode():
 @app.get("/api/setup/status")
 async def setup_status():
     """설정 상태 확인 (OpenCode 인증 상태 포함)"""
-    opencode_ok = await _check_opencode_available()
+    oc = await _check_opencode_available()
     return {
         "configured": _is_configured(),
         "indexed": _is_indexed(),
-        "opencode_available": opencode_ok,
+        "opencode_available": oc["authenticated"],
+        "opencode_server_running": oc["server_running"],
+        "opencode_providers": oc["providers"],
     }
 
 
@@ -395,7 +410,7 @@ async def setup_opencode_auth():
 @app.get("/api/setup/opencode/status")
 async def setup_opencode_status():
     """OpenCode 인증 상태 확인"""
-    available = await _check_opencode_available()
+    oc = await _check_opencode_available()
 
     auth_in_progress = (
         _opencode_auth_process is not None
@@ -403,9 +418,29 @@ async def setup_opencode_status():
     )
 
     return {
-        "available": available,
+        "available": oc["authenticated"],
+        "server_running": oc["server_running"],
+        "providers": oc["providers"],
         "auth_in_progress": auth_in_progress,
     }
+
+
+@app.post("/api/setup/opencode/logout")
+async def setup_opencode_logout():
+    """OpenCode 인증 로그아웃"""
+    try:
+        proc = subprocess.run(
+            ["npx", "opencode", "auth", "logout"],
+            capture_output=True,
+            cwd=str(PROJECT_ROOT),
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        logger.info("OpenCode auth logout: %s", proc.stdout.strip())
+        return {"success": True, "message": "로그아웃 완료. 재인증이 필요합니다."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"로그아웃 실패: {e}")
 
 
 @app.get("/api/setup/opencode/models")
@@ -1327,6 +1362,35 @@ async def admin_reindex_stream():
             }
 
     return EventSourceResponse(event_generator())
+
+
+@app.post("/api/admin/reindex/cancel")
+async def admin_reindex_cancel():
+    """인덱싱 취소 — subprocess 종료"""
+    global _index_process
+
+    if _index_process is None or _index_process.poll() is not None:
+        return {"success": False, "message": "실행 중인 인덱싱이 없습니다."}
+
+    logger.info("인덱싱 취소 요청")
+    try:
+        _index_process.terminate()
+        try:
+            _index_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _index_process.kill()
+            _index_process.wait(timeout=3)
+    except Exception as e:
+        logger.warning(f"인덱싱 프로세스 종료 실패: {e}")
+
+    if _index_log_queue is not None:
+        await _index_log_queue.put({
+            "event": "error",
+            "data": {"message": "사용자에 의해 인덱싱이 취소되었습니다."},
+        })
+        await _index_log_queue.put(None)
+
+    return {"success": True, "message": "인덱싱이 취소되었습니다."}
 
 
 @app.post("/api/admin/shutdown")

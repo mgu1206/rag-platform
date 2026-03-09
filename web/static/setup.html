@@ -16,12 +16,14 @@
 
     <!-- OpenCode Auth Required (hidden by default) -->
     <div class="auth-banner" id="auth-banner" style="display:none; max-width:700px; width:100%;">
-      <div class="auth-icon">&#128274;</div>
-      <h2>LLM 서버 인증 필요</h2>
-      <p>OpenCode LLM 서버가 인증되지 않았습니다.<br>아래 버튼을 클릭하여 인증을 완료하세요.</p>
-      <button class="btn btn-primary" id="btn-opencode-auth" type="button">인증 시작</button>
+      <div class="auth-icon" id="auth-icon">&#128274;</div>
+      <h2 id="auth-title">LLM 서버 인증 필요</h2>
+      <p id="auth-message">OpenCode LLM 서버가 인증되지 않았습니다.<br>아래 버튼을 클릭하여 인증을 완료하세요.</p>
+      <div class="auth-actions" id="auth-actions">
+        <button class="btn btn-primary" id="btn-opencode-auth" type="button">인증 시작</button>
+      </div>
       <div class="auth-status" id="auth-status"></div>
-      <p class="form-hint" style="margin-top:16px">인증 완료 후 이 페이지가 자동으로 새로고침됩니다.</p>
+      <p class="form-hint" id="auth-hint" style="margin-top:16px">인증 완료 후 이 페이지가 자동으로 새로고침됩니다.</p>
     </div>
 
     <!-- Already configured banner (hidden by default) -->
@@ -265,7 +267,10 @@
           <div class="progress-bar-container">
             <div class="progress-bar" id="progress-bar"></div>
           </div>
-          <div class="progress-status" id="progress-status">준비 중...</div>
+          <div class="progress-status-row">
+            <div class="progress-status" id="progress-status">준비 중...</div>
+            <button class="btn btn-secondary btn-sm" id="btn-cancel-index" type="button">취소</button>
+          </div>
           <div class="log-area" id="log-area"></div>
         </div>
 

@@ -176,48 +176,31 @@ if exist "%INSTALL_DIR%\uninstall.bat" (
     move /Y "%INSTALL_DIR%\uninstall.bat" "%INSTALL_DIR%\_uninstall.bat" >nul 2>&1
 )
 
-:: Create hidden launcher script (starts OpenCode + RAG server)
+:: Create hidden launcher script (starts OpenCode + RAG server, then exits)
 (
     echo @echo off
     echo chcp 65001 ^>nul
     echo cd /d "%INSTALL_DIR%"
     echo echo RAG Platform 시작 중...
     echo.
-    echo :: OpenCode 서버 시작 (포트 4096^)
-    echo echo   OpenCode 서버 시작 중...
+    echo :: OpenCode 서버 시작 (포트 4096, 백그라운드^)
     echo start "" /B cmd /c "npx opencode serve ^>nul 2^>^&1"
     echo.
-    echo :: OpenCode 준비 대기 (최대 30초^)
-    echo set OC_IDX=0
-    echo :oc_wait
-    echo curl -s -o nul http://localhost:4096/global/health 2^>nul
-    echo if not errorlevel 1 goto :oc_ready
-    echo set /a OC_IDX+=1
-    echo if %%OC_IDX%% geq 30 ^(
-    echo     echo   [경고] OpenCode 시작 시간 초과. 계속 진행합니다.
-    echo     goto :oc_ready
-    echo ^)
-    echo timeout /t 1 /nobreak ^>nul
-    echo goto :oc_wait
-    echo :oc_ready
-    echo echo   OpenCode 준비 완료
+    echo :: RAG Platform 서버 시작 (포트 7860, 백그라운드^)
+    echo start "" /B cmd /c ".venv\Scripts\python.exe run_web.py ^>nul 2^>^&1"
     echo.
-    echo :: RAG Platform 서버 시작 (포트 7860^)
-    echo start "" /B .venv\Scripts\python.exe run_web.py
-    echo.
-    echo :: RAG 서버 준비 대기 (최대 120초^)
+    echo :: 브라우저 열기 (서버 준비 대기 후^)
     echo set IDX=0
     echo :wait
-    echo curl -s -o nul -w "%%%%{http_code}" http://localhost:7860/api/setup/status 2^>nul ^| findstr "200" ^>nul 2^>^&1
+    echo curl -s -o nul http://localhost:7860/api/setup/status 2^>nul
     echo if not errorlevel 1 ^(
     echo     start http://localhost:7860
     echo     exit /b 0
     echo ^)
     echo set /a IDX+=1
-    echo if %%IDX%% geq 120 ^(
-    echo     echo [오류] 서버 시작 시간 초과
-    echo     pause
-    echo     exit /b 1
+    echo if %%IDX%% geq 60 ^(
+    echo     echo 서버가 아직 준비 중입니다. 잠시 후 http://localhost:7860 에 접속하세요.
+    echo     exit /b 0
     echo ^)
     echo timeout /t 1 /nobreak ^>nul
     echo goto :wait

@@ -28,7 +28,7 @@
   const els = {
     // Auth
     authBanner: $("#auth-banner"),
-    btnOpencodeAuth: $("#btn-opencode-auth"),
+    // btn-opencode-auth is dynamically created in showAuthBanner()
     authStatus: $("#auth-status"),
     // Banner
     banner: $("#configured-banner"),
@@ -95,6 +95,7 @@
     sumEmbed: $("#sum-embed"),
     sumReranker: $("#sum-reranker"),
     btnStartIndex: $("#btn-start-index"),
+    btnCancelIndex: $("#btn-cancel-index"),
     indexingControls: $("#indexing-controls"),
     progressSection: $("#progress-section"),
     progressBar: $("#progress-bar"),
@@ -116,13 +117,22 @@
       if (!resp.ok) return;
       const data = await resp.json();
 
-      if (!data.opencode_available) {
-        // OpenCode 인증 필요 — 위자드 숨기고 인증 배너 표시
-        showAuthRequired();
+      if (!data.opencode_server_running) {
+        // OpenCode 서버 미실행
+        showAuthBanner("server_down");
         return;
       }
 
-      // OpenCode 사용 가능 — 모델 목록 로드
+      if (!data.opencode_available) {
+        // 서버는 실행 중이나 인증 안 됨
+        showAuthBanner("need_auth");
+        return;
+      }
+
+      // 인증 완료 상태 — 인증 정보 배너 표시
+      showAuthBanner("authenticated", data.opencode_providers);
+
+      // 모델 목록 로드
       if (!modelsLoaded) {
         loadModels();
       }
@@ -135,11 +145,60 @@
     }
   }
 
-  function showAuthRequired() {
+  function showAuthBanner(state, providers) {
+    const icon = $("#auth-icon");
+    const title = $("#auth-title");
+    const msg = $("#auth-message");
+    const actions = $("#auth-actions");
+    const hint = $("#auth-hint");
+
     els.authBanner.style.display = "block";
-    els.stepIndicator.style.display = "none";
-    $$(".setup-card").forEach((c) => c.style.display = "none");
-    els.banner.style.display = "none";
+
+    if (state === "server_down") {
+      els.authBanner.className = "auth-banner warning";
+      icon.innerHTML = "&#9888;";
+      title.textContent = "LLM 서버 연결 대기";
+      msg.innerHTML = "OpenCode LLM 서버가 실행되지 않았습니다.<br>서버를 시작한 후 새로고침하세요.";
+      actions.innerHTML = '<button class="btn btn-secondary" onclick="location.reload()">새로고침</button>';
+      hint.textContent = "서버 시작: npx opencode serve";
+      // 위자드 숨기기
+      els.stepIndicator.style.display = "none";
+      $$(".setup-card").forEach((c) => c.style.display = "none");
+      els.banner.style.display = "none";
+
+    } else if (state === "need_auth") {
+      els.authBanner.className = "auth-banner";
+      icon.innerHTML = "&#128274;";
+      title.textContent = "LLM 서버 인증 필요";
+      msg.innerHTML = "OpenCode LLM 서버가 인증되지 않았습니다.<br>아래 버튼을 클릭하여 인증을 완료하세요.";
+      actions.innerHTML = '<button class="btn btn-primary" id="btn-opencode-auth" type="button">인증 시작</button>';
+      hint.textContent = "인증 완료 후 이 페이지가 자동으로 새로고침됩니다.";
+      // 새로 생성된 버튼에 이벤트 바인딩
+      $("#btn-opencode-auth").addEventListener("click", handleOpencodeAuth);
+      // 위자드 숨기기
+      els.stepIndicator.style.display = "none";
+      $$(".setup-card").forEach((c) => c.style.display = "none");
+      els.banner.style.display = "none";
+
+    } else if (state === "authenticated") {
+      const providerNames = (providers || []).join(", ") || "연결됨";
+      els.authBanner.className = "auth-banner authenticated";
+      icon.innerHTML = "&#9989;";
+      title.textContent = "LLM 서버 인증 완료";
+      msg.innerHTML = `인증된 프로바이더: <strong>${providerNames}</strong>`;
+      actions.innerHTML =
+        '<button class="btn btn-primary" id="btn-auth-continue" type="button">설정 계속</button>' +
+        '<button class="btn btn-secondary" id="btn-auth-logout" type="button">로그아웃</button>';
+      hint.textContent = "";
+      // 버튼 이벤트
+      $("#btn-auth-continue").addEventListener("click", () => {
+        els.authBanner.style.display = "none";
+      });
+      $("#btn-auth-logout").addEventListener("click", handleOpencodeLogout);
+      // 위자드는 표시 상태 유지
+      els.stepIndicator.style.display = "";
+      $$(".setup-card").forEach((c) => c.style.display = "");
+    }
   }
 
   function hideAuthRequired() {
@@ -151,8 +210,10 @@
   let authPollTimer = null;
 
   async function handleOpencodeAuth() {
-    els.btnOpencodeAuth.disabled = true;
-    els.btnOpencodeAuth.innerHTML = '<span class="spinner"></span>인증 진행 중...';
+    const btn = $("#btn-opencode-auth");
+    if (!btn) return;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>인증 진행 중...';
     els.authStatus.textContent = "브라우저에서 로그인 페이지가 열립니다...";
     els.authStatus.className = "auth-status";
 
@@ -170,8 +231,25 @@
     } catch (err) {
       els.authStatus.textContent = `인증 시작 실패: ${err.message}`;
       els.authStatus.className = "auth-status fail";
-      els.btnOpencodeAuth.disabled = false;
-      els.btnOpencodeAuth.textContent = "인증 시작";
+      btn.disabled = false;
+      btn.textContent = "인증 시작";
+    }
+  }
+
+  async function handleOpencodeLogout() {
+    const btn = $("#btn-auth-logout");
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = "로그아웃 중...";
+    try {
+      const resp = await fetch("/api/setup/opencode/logout", { method: "POST" });
+      if (!resp.ok) throw new Error(await resp.text());
+      setTimeout(() => location.reload(), 500);
+    } catch (err) {
+      els.authStatus.textContent = `로그아웃 실패: ${err.message}`;
+      els.authStatus.className = "auth-status fail";
+      btn.disabled = false;
+      btn.textContent = "로그아웃";
     }
   }
 
@@ -197,9 +275,6 @@
 
   // ── Event Binding ──────────────────────────────
   function bindEvents() {
-    // Auth
-    els.btnOpencodeAuth.addEventListener("click", handleOpencodeAuth);
-
     // Banner
     els.btnReconfigure.addEventListener("click", () => {
       els.banner.style.display = "none";
@@ -250,6 +325,7 @@
     els.btnCatSelectAll.addEventListener("click", () => toggleAllCatCategories(true));
     els.btnCatDeselectAll.addEventListener("click", () => toggleAllCatCategories(false));
     els.btnStartIndex.addEventListener("click", handleStartIndexing);
+    els.btnCancelIndex.addEventListener("click", handleCancelIndexing);
 
     // Previous buttons
     $$("[data-prev]").forEach((btn) => {
@@ -845,9 +921,52 @@
     return Array.from(checkedBoxes).map((cb) => cb.dataset.label);
   }
 
+  function setCategoryControlsEnabled(enabled) {
+    $$("#cat-category-list input[type=checkbox]").forEach((cb) => {
+      cb.disabled = !enabled;
+    });
+    els.btnCatSelectAll.disabled = !enabled;
+    els.btnCatDeselectAll.disabled = !enabled;
+    if (!enabled) {
+      els.catCategoryList.classList.add("disabled");
+    } else {
+      els.catCategoryList.classList.remove("disabled");
+    }
+  }
+
+  async function handleCancelIndexing() {
+    els.btnCancelIndex.disabled = true;
+    els.btnCancelIndex.textContent = "취소 중...";
+    try {
+      await fetch("/api/admin/reindex/cancel", { method: "POST" });
+    } catch {
+      appendLog("[오류] 취소 요청 실패");
+    }
+  }
+
+  function handleIndexingCancelled() {
+    if (indexingES) {
+      indexingES.close();
+      indexingES = null;
+    }
+    els.progressBar.style.width = "0%";
+    els.progressBar.classList.remove("done");
+    els.progressSection.style.display = "none";
+    els.indexingControls.style.display = "block";
+    els.step5Nav.style.display = "flex";
+    els.btnStartIndex.disabled = false;
+    els.btnStartIndex.textContent = "인덱싱 시작";
+    els.btnCancelIndex.disabled = false;
+    els.btnCancelIndex.textContent = "취소";
+    els.logArea.textContent = "";
+    els.progressStatus.textContent = "준비 중...";
+    setCategoryControlsEnabled(true);
+  }
+
   async function handleStartIndexing() {
     els.btnStartIndex.disabled = true;
     els.btnStartIndex.innerHTML = '<span class="spinner"></span>저장 중...';
+    setCategoryControlsEnabled(false);
 
     try {
       const clf = getClassifyLlm();
@@ -944,6 +1063,7 @@
         appendLog("인덱싱이 완료되었습니다.");
       }
 
+      els.btnCancelIndex.style.display = "none";
       handleIndexingComplete();
     });
 
@@ -951,7 +1071,13 @@
       if (e.data) {
         try {
           const data = JSON.parse(e.data);
-          appendLog(`[오류] ${data.message || "알 수 없는 오류"}`);
+          const msg = data.message || "알 수 없는 오류";
+          if (msg.includes("취소")) {
+            appendLog(`[취소] ${msg}`);
+            handleIndexingCancelled();
+            return;
+          }
+          appendLog(`[오류] ${msg}`);
         } catch {
           appendLog("[오류] SSE 연결 오류");
         }

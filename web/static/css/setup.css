@@ -401,6 +401,12 @@
   word-break: break-all;
 }
 
+/* ── Category list disabled state ───────────────── */
+.category-list.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 /* ── Progress / Log ──────────────────────────────── */
 .progress-section {
   margin-top: 20px;
@@ -427,10 +433,16 @@
   background: var(--success-color);
 }
 
+.progress-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
 .progress-status {
   font-size: 13px;
   color: var(--text-muted);
-  margin-bottom: 10px;
 }
 
 .log-area {
@@ -515,6 +527,23 @@
   color: var(--text-muted);
   margin-bottom: 16px;
   line-height: 1.6;
+}
+
+.auth-banner.authenticated {
+  background: #dcfce7;
+  border-color: #22c55e;
+}
+
+.auth-banner.warning {
+  background: #fef3c7;
+  border-color: #f59e0b;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 8px;
 }
 
 .auth-status {
