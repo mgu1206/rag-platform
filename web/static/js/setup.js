@@ -1056,7 +1056,16 @@
     es.addEventListener("log", (e) => {
       try {
         const data = JSON.parse(e.data);
-        appendLog(data.message || data.line || e.data);
+        const msg = data.message || data.line || e.data;
+        appendLog(msg);
+        // log 이벤트에도 progress가 포함될 수 있음
+        if (data.progress > 0) {
+          els.progressBar.style.width = data.progress + "%";
+          els.progressStatus.textContent = msg;
+        } else if (els.progressStatus.textContent === "준비 중...") {
+          // 첫 로그가 오면 "준비 중..." → 실제 상태로 변경
+          els.progressStatus.textContent = "진행 중...";
+        }
       } catch {
         appendLog(e.data);
       }
