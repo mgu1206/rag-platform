@@ -126,7 +126,7 @@ echo [5/7] OpenCode LLM 서버 설치 중...
 if exist "node_modules\.package-lock.json" (
     echo   OpenCode 이미 설치됨 - 건너뜀
 ) else (
-    npm install --omit=dev --silent 2>nul
+    call npm install --omit=dev --silent 2>nul
     if errorlevel 1 (
         echo [경고] OpenCode 설치 실패. npm install을 수동으로 실행하세요.
     ) else (
