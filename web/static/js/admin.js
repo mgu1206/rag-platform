@@ -15,16 +15,24 @@ const Admin = (() => {
   // ── Open / Close ────────────────────────────────
 
   function open() {
-    $overlay().classList.add("active");
-    $panel().classList.add("active");
+    const ov = $overlay();
+    const pn = $panel();
+    ov.style.display = "block";
+    pn.style.display = "flex";
+    ov.classList.add("active");
+    pn.classList.add("active");
     _isOpen = true;
     _loadStatus();
     _loadSettings();
   }
 
   function close() {
-    $overlay().classList.remove("active");
-    $panel().classList.remove("active");
+    const ov = $overlay();
+    const pn = $panel();
+    ov.classList.remove("active");
+    pn.classList.remove("active");
+    ov.style.display = "none";
+    pn.style.display = "none";
     _isOpen = false;
     _stopStream();
   }

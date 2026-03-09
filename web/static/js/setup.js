@@ -111,6 +111,9 @@
     await checkStatus();
   }
 
+  let _statusRetryCount = 0;
+  const _STATUS_MAX_RETRIES = 10;
+
   async function checkStatus() {
     try {
       const resp = await fetch("/api/setup/status");
@@ -118,10 +121,18 @@
       const data = await resp.json();
 
       if (!data.opencode_server_running) {
-        // OpenCode 서버 미실행
+        // OpenCode 서버 아직 안 뜸 — 자동 재시도 (최대 10회, 3초 간격)
+        if (_statusRetryCount < _STATUS_MAX_RETRIES) {
+          _statusRetryCount++;
+          showAuthBanner("server_starting");
+          setTimeout(() => checkStatus(), 3000);
+          return;
+        }
         showAuthBanner("server_down");
         return;
       }
+
+      _statusRetryCount = 0;
 
       if (!data.opencode_available) {
         // 서버는 실행 중이나 인증 안 됨
@@ -129,8 +140,10 @@
         return;
       }
 
-      // 인증 완료 상태 — 인증 정보 배너 표시
-      showAuthBanner("authenticated", data.opencode_providers);
+      // 인증 완료 — 배너 숨기고 위자드 진행
+      els.authBanner.style.display = "none";
+      els.stepIndicator.style.display = "";
+      $$(".setup-card").forEach((c) => c.style.display = "");
 
       // 모델 목록 로드
       if (!modelsLoaded) {
@@ -154,14 +167,25 @@
 
     els.authBanner.style.display = "block";
 
-    if (state === "server_down") {
+    if (state === "server_starting") {
+      els.authBanner.className = "auth-banner warning";
+      icon.innerHTML = "&#8987;";
+      title.textContent = "LLM 서버 시작 대기 중...";
+      msg.innerHTML = `OpenCode 서버가 시작되고 있습니다. 잠시 기다려주세요. (${_statusRetryCount}/${_STATUS_MAX_RETRIES})`;
+      actions.innerHTML = "";
+      hint.textContent = "";
+      els.stepIndicator.style.display = "none";
+      $$(".setup-card").forEach((c) => c.style.display = "none");
+      els.banner.style.display = "none";
+      return;
+
+    } else if (state === "server_down") {
       els.authBanner.className = "auth-banner warning";
       icon.innerHTML = "&#9888;";
-      title.textContent = "LLM 서버 연결 대기";
-      msg.innerHTML = "OpenCode LLM 서버가 실행되지 않았습니다.<br>서버를 시작한 후 새로고침하세요.";
+      title.textContent = "LLM 서버 연결 실패";
+      msg.innerHTML = "OpenCode LLM 서버에 연결할 수 없습니다.<br>서버를 시작한 후 새로고침하세요.";
       actions.innerHTML = '<button class="btn btn-secondary" onclick="location.reload()">새로고침</button>';
       hint.textContent = "서버 시작: npx opencode serve";
-      // 위자드 숨기기
       els.stepIndicator.style.display = "none";
       $$(".setup-card").forEach((c) => c.style.display = "none");
       els.banner.style.display = "none";
