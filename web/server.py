@@ -1699,3 +1699,10 @@ async def index():
         if setup_html.is_file():
             return FileResponse(str(setup_html))
     return FileResponse(str(_static_dir / "index.html"))
+
+
+@app.get("/setup.html")
+@app.get("/setup")
+async def setup_page():
+    """초기 설정 페이지 직접 접근"""
+    return FileResponse(str(_static_dir / "setup.html"))
