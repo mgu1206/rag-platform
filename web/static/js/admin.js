@@ -139,10 +139,18 @@ const Admin = (() => {
 
     _es = new EventSource("/api/admin/reindex/stream");
 
+    _es.addEventListener("log", (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        _appendLog(data.message || e.data);
+      } catch {
+        _appendLog(e.data);
+      }
+    });
+
     _es.addEventListener("progress", (e) => {
       try {
         const data = JSON.parse(e.data);
-        if (data.message) _appendLog(data.message);
         if (data.percent != null) _setProgress(data.percent);
       } catch {}
     });

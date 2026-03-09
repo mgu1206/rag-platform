@@ -249,6 +249,7 @@ class RetrieveResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     chunks: int
+    pipeline_ready: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -1679,7 +1680,7 @@ async def health():
     except Exception:
         pass
 
-    return HealthResponse(status="ok", chunks=chunk_count)
+    return HealthResponse(status="ok", chunks=chunk_count, pipeline_ready=True)
 
 
 # ---------------------------------------------------------------------------
