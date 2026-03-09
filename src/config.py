@@ -1,9 +1,13 @@
 import os
 import json
 from pathlib import Path
+from dotenv import load_dotenv
 
 # 프로젝트 루트
 PROJECT_ROOT = Path(__file__).parent.parent
+
+# .env 파일 로딩
+load_dotenv(PROJECT_ROOT / ".env")
 
 # === 회사/배포 설정 (generic) ===
 COMPANY_NAME = os.environ.get("COMPANY_NAME", "사내")
