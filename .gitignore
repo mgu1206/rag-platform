@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# 런타임 데이터
+models/
+index/chroma/
+index/bm25.pkl
+index/chunks.jsonl
+index/_build/
+index/_pending/
+index/manifest.json
+
+# 소스 문서
+source/
+
+# 기타
+tessdata/
+*.log
+*.tar.gz

@@ -1,0 +1,20 @@
+# Office 임시파일
+~$*
+
+# Windows
+desktop.ini
+Thumbs.db
+
+# macOS
+.DS_Store
+
+# 불필요한 폴더 (일반)
+**/backup/**
+**/temp/**
+**/tmp/**
+
+# 외부 레퍼런스 (일반적으로 RAG 대상 아님)
+**/datasheet/**
+
+# 대용량 교재/서적
+**/BOOK_*

@@ -1,0 +1,79 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+Korean-language RAG (Retrieval-Augmented Generation) system for internal document Q&A. Indexes local documents (PDF, DOCX, PPTX, XLSX, MD), performs hybrid search, and generates answers with citations via an external LLM server.
+
+## Commands
+
+```bash
+# Setup (first time)
+python -m venv .venv && .venv\Scripts\activate
+pip install -r requirements.txt
+python scripts/setup.py          # Interactive wizard → generates .env
+
+# Indexing
+python scripts/build_index.py --full    # Full rebuild
+python scripts/build_index.py           # Incremental (changed files only)
+python scripts/build_index.py --phase 1 # Text extraction only
+python scripts/build_index.py --phase 2 # Embedding only (uses phase1 delta)
+
+# Run
+python run_web.py                # Web server at http://localhost:7860
+start.bat / stop.bat             # Windows background start/stop
+
+# Utilities
+python scripts/query.py "질문"    # CLI query
+python scripts/check_index.py    # Check index status
+```
+
+No test framework is configured. No linter/formatter setup exists.
+
+## Architecture
+
+### RAG Pipeline Flow
+
+```
+Query → Retriever (Dense + BM25 + RRF) → Reranker (Cross-Encoder) → Generator (LLM) → Answer + Citations
+```
+
+### Core Modules (`src/`)
+
+- **config.py** — All settings via env vars / `.env`. Central constants for paths, models, thresholds.
+- **scanner.py** — Walks `SOURCE_ROOT`, categorizes by top-level folder, applies `.ragignore` exclusions.
+- **loader.py** — Extracts text from documents. PDF uses PyPDF2 → Tesseract OCR fallback → Gemini CLI fallback.
+- **chunker.py** — Two-stage: section-aware splitting (headings/numbered sections), then token-based splitting (CHUNK_SIZE=2400).
+- **indexer.py** — Dual indexing into Chroma (dense vectors via BGE-m3-ko) and BM25 (sparse keyword index).
+- **manifest.py** — Tracks file hashes (partial SHA256) for incremental indexing. Maps files to chunk IDs.
+- **retriever.py** — Hybrid search: Chroma dense + BM25 sparse, combined via RRF (k=60). Expands queries using `config/synonyms.json`. Expands results with ±N adjacent chunks (CONTEXT_WINDOW).
+- **reranker.py** — Cross-Encoder rescoring. Adaptive mode: score threshold + gap detection with min/max k bounds. Fixed mode: simple top-k.
+- **generator.py** — Classifies question type (factual/procedural/comparative), builds multi-tier prompts, calls OpenAI-compatible LLM API, extracts citations.
+- **pipeline.py** — Orchestrates retriever → reranker → generator. Supports sync `query()` and streaming `query_stream()` (SSE).
+- **event_bus.py** — Daemon thread subscribing to external SSE events, routing to per-session queues.
+
+### Web Layer (`web/`)
+
+- **server.py** — FastAPI with session management, streaming SSE, static file serving. Handles zero-downtime index swap from `index/_pending/` on startup.
+- **static/** — Vanilla JS SPA (no framework). Uses marked.js for markdown rendering, LocalStorage for persistence.
+
+### Indexing Pipeline (`scripts/build_index.py`)
+
+Two-phase design for separating CPU-heavy extraction from GPU-heavy embedding:
+- **Phase 1**: Scan → hash → diff against manifest → extract text → chunk → save `chunks.jsonl` + `phase1_delta.json` to `index/_build/`
+- **Phase 2**: Read chunks → embed in batches (GPU) → upsert Chroma + BM25 → update manifest → move to `index/_pending/`
+- Server swaps `_pending/` into live index on next startup (zero-downtime).
+
+## Key Design Decisions
+
+- **Hybrid search (Dense + BM25)** ensures both semantic and keyword matching, critical for Korean technical documents with mixed Korean/English terminology.
+- **BM25 tokenization** uses Korean character n-grams (2-4 chars) + English lowercasing, not morphological analysis.
+- **Query expansion** via `config/synonyms.json` maps Korean terms to English equivalents for BM25.
+- **Adaptive reranking** uses score thresholds and gap detection rather than fixed top-k, producing variable result counts bounded by RERANK_MIN_K/RERANK_MAX_K.
+- **GPU concurrency** limited by `asyncio.Semaphore(2)` in the web server to prevent OOM.
+- **Models run in float16** for memory efficiency.
+
+## Language
+
+The codebase, documentation, and prompts are primarily in Korean. Variable names and code comments use English.

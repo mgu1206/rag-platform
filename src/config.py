@@ -1,0 +1,70 @@
+import os
+import json
+from pathlib import Path
+
+# 프로젝트 루트
+PROJECT_ROOT = Path(__file__).parent.parent
+
+# === 회사/배포 설정 (generic) ===
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "사내")
+
+# 소스 문서 경로 (필수: 환경변수 또는 setup.py로 설정)
+SOURCE_ROOT = Path(os.environ.get("SOURCE_ROOT", str(PROJECT_ROOT / "source")))
+
+# 모델 (로컬 경로 우선, 없으면 HuggingFace Hub)
+MODELS_DIR = PROJECT_ROOT / "models"
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", str(MODELS_DIR / "BGE-m3-ko"))
+RERANKER_MODEL = os.environ.get("RERANKER_MODEL", str(MODELS_DIR / "bge-reranker-v2-m3-ko"))
+
+# Chunking
+CHUNK_SIZE = int(os.environ.get("CHUNK_SIZE", "2400"))
+CHUNK_OVERLAP = int(os.environ.get("CHUNK_OVERLAP", "200"))
+
+# 인덱스 저장 경로
+INDEX_DIR = Path(os.environ.get("INDEX_DIR", str(PROJECT_ROOT / "index")))
+CHROMA_DIR = INDEX_DIR / "chroma"
+BM25_PATH = INDEX_DIR / "bm25.pkl"
+
+# 무중단 증분 인덱싱용 Shadow/Pending 경로
+INDEX_BUILD_DIR   = INDEX_DIR / "_build"
+INDEX_PENDING_DIR = INDEX_DIR / "_pending"
+
+# 매니페스트 / 스캐너
+MANIFEST_PATH = INDEX_DIR / "manifest.json"
+RAGIGNORE_PATH = PROJECT_ROOT / ".ragignore"
+CATEGORIZE_PATH = INDEX_DIR / "categorize_final.json"
+
+# 동의어 사전 (쿼리 확장용)
+SYNONYMS_PATH = Path(os.environ.get("SYNONYMS_PATH", str(PROJECT_ROOT / "config" / "synonyms.json")))
+
+# Retrieval
+RETRIEVAL_TOP_K = int(os.environ.get("RETRIEVAL_TOP_K", "20"))
+RERANK_TOP_K = int(os.environ.get("RERANK_TOP_K", "7"))
+RRF_K = int(os.environ.get("RRF_K", "60"))
+CONTEXT_WINDOW = int(os.environ.get("CONTEXT_WINDOW", "1"))
+
+# Adaptive Reranking
+RERANK_ADAPTIVE = os.environ.get("RERANK_ADAPTIVE", "1") == "1"
+RERANK_MIN_K = int(os.environ.get("RERANK_MIN_K", "5"))
+RERANK_MAX_K = int(os.environ.get("RERANK_MAX_K", "15"))
+RERANK_SCORE_THRESHOLD = float(os.environ.get("RERANK_SCORE_THRESHOLD", "0.2"))
+RERANK_GAP_THRESHOLD = float(os.environ.get("RERANK_GAP_THRESHOLD", "0.08"))
+
+# LLM (OpenCode server)
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:3000")
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai")
+LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-5.2")
+
+# Query Decomposition
+QUERY_DECOMPOSITION = os.environ.get("QUERY_DECOMPOSITION", "1") == "1"
+QUERY_DECOMP_MAX_QUERIES = int(os.environ.get("QUERY_DECOMP_MAX_QUERIES", "5"))
+QUERY_DECOMP_MODEL = os.environ.get("QUERY_DECOMP_MODEL", LLM_MODEL)
+
+# Web UI
+APP_TITLE = os.environ.get("APP_TITLE", "RAG Q&A")
+WEB_HOST = os.environ.get("WEB_HOST", "0.0.0.0")
+WEB_PORT = int(os.environ.get("WEB_PORT", "7860"))
+
+# === 인덱싱 최적화 설정 ===
+EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "8"))
+OCR_WORKERS = int(os.environ.get("OCR_WORKERS", "4"))

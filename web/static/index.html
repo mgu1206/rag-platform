@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>XCath Dobby</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=2">
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <h1 class="logo">XCath Dobby</h1>
+        <button class="btn-new-chat" id="btn-new-chat">+ 새 채팅</button>
+      </div>
+      <div class="session-list" id="session-list"></div>
+    </aside>
+
+    <!-- Main chat area -->
+    <main class="chat-area">
+      <div class="messages" id="messages">
+        <div class="empty-state" id="empty-state">
+          <h2>XCath Dobby</h2>
+          <p>사내 문서 기반 Q&amp;A 어시스턴트</p>
+          <p class="hint">질문을 입력하여 시작하세요</p>
+        </div>
+      </div>
+      <div class="input-area">
+        <form id="query-form" class="input-form">
+          <textarea
+            id="query-input"
+            placeholder="질문을 입력하세요..."
+            rows="1"
+            autofocus
+          ></textarea>
+          <button type="submit" id="btn-send">전송</button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/marked.min.js?v=2"></script>
+  <script src="/static/js/storage.js?v=2"></script>
+  <script src="/static/js/api.js?v=2"></script>
+  <script src="/static/js/ui.js?v=2"></script>
+  <script src="/static/js/app.js?v=2"></script>
+</body>
+</html>
