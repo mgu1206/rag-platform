@@ -323,7 +323,7 @@ def phase1_extract(targets: list[dict], hashes: dict[str, str],
 #  Phase 2: 전체 재빌드 (--full)
 # ─────────────────────────────────────────────────
 
-def phase2_index(embed_batch_size: int = 256) -> tuple[int, int]:
+def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
     """Phase 2 전체: chunks.jsonl → 임베딩 → Chroma(delete+recreate) + BM25
 
     반환: (total_chunks, total_docs)
@@ -439,14 +439,13 @@ def phase2_index(embed_batch_size: int = 256) -> tuple[int, int]:
             chroma_buf_docs.clear()
             chroma_buf_meta.clear()
 
-        if start % (embed_batch_size * 10) == 0:
+        if start % (embed_batch_size * 5) == 0:
             torch.cuda.empty_cache()
 
-        if start % (embed_batch_size * 10) == 0 or end == total_chunks:
-            logger.info(
-                "임베딩 진행: %d/%d (%.1f%%)",
-                end, total_chunks, end / total_chunks * 100,
-            )
+        logger.info(
+            "임베딩 진행: %d/%d (%.1f%%)",
+            end, total_chunks, end / total_chunks * 100,
+        )
 
     # 남은 버퍼 flush
     if chroma_buf_ids:
@@ -498,7 +497,7 @@ def phase2_index(embed_batch_size: int = 256) -> tuple[int, int]:
 #  Phase 2: 증분 (delta 기반)
 # ─────────────────────────────────────────────────
 
-def phase2_index_incremental(embed_batch_size: int = 256) -> tuple[int, int]:
+def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
     """Phase 2 증분: delta 파일 기반으로 변경된 문서만 재임베딩.
 
     - old chunks → Chroma에서 삭제
@@ -783,6 +782,43 @@ def _shadow_phase2(args) -> bool:
 
 
 # ─────────────────────────────────────────────────
+# ─────────────────────────────────────────────────
+#  GPU VRAM 기반 배치 크기 자동 결정
+# ─────────────────────────────────────────────────
+
+def _auto_batch_size() -> int:
+    """GPU VRAM 크기에 따라 임베딩 배치 크기를 자동 결정.
+
+    BGE-m3-ko 기준 대략적 VRAM 사용량:
+      batch=32  → ~2GB,  batch=64  → ~3GB
+      batch=128 → ~5GB,  batch=256 → ~9GB
+    """
+    try:
+        import torch
+        if torch.cuda.is_available():
+            vram_gb = torch.cuda.get_device_properties(0).total_mem / (1024 ** 3)
+            logger.info("GPU VRAM: %.1f GB", vram_gb)
+            if vram_gb >= 16:
+                batch = 256
+            elif vram_gb >= 8:
+                batch = 128
+            elif vram_gb >= 6:
+                batch = 64
+            elif vram_gb >= 4:
+                batch = 32
+            else:
+                batch = 16
+            logger.info("자동 배치 크기: %d (VRAM %.1f GB 기준)", batch, vram_gb)
+            return batch
+    except Exception as e:
+        logger.warning("GPU 감지 실패: %s", e)
+
+    # CPU 또는 감지 실패 시
+    logger.info("CPU 모드: 배치 크기 32")
+    return 32
+
+
+# ─────────────────────────────────────────────────
 #  메인
 # ─────────────────────────────────────────────────
 
@@ -792,11 +828,16 @@ def main() -> None:
     parser.add_argument("--phase", type=int, choices=[1, 2], default=0,
                         help="실행할 단계 (0=둘 다, 1=추출만, 2=임베딩만)")
     parser.add_argument("--workers", type=int, default=8, help="Phase 1 병렬 워커 수")
-    parser.add_argument("--embed-batch", type=int, default=256, help="Phase 2 임베딩 배치 크기")
+    parser.add_argument("--embed-batch", type=int, default=0,
+                        help="Phase 2 임베딩 배치 크기 (0=GPU VRAM 기반 자동)")
     parser.add_argument("--shadow", action="store_true",
                         help="무중단 모드: Phase 2를 _build/에서 실행 후 _pending/으로 승격")
     parser.add_argument("--unsync", action="store_true", help="OneDrive 클라우드 전용 전환")
     args = parser.parse_args()
+
+    # 배치 크기 자동 결정
+    if args.embed_batch <= 0:
+        args.embed_batch = _auto_batch_size()
 
     run_phase1 = args.phase in (0, 1)
     run_phase2 = args.phase in (0, 2)
