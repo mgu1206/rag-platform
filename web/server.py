@@ -1200,7 +1200,7 @@ async def admin_reindex(req: ReindexRequest):
         raise HTTPException(status_code=409, detail="인덱싱이 이미 실행 중입니다.")
 
     # build_index.py를 subprocess로 실행
-    cmd = [sys.executable, str(PROJECT_ROOT / "scripts" / "build_index.py")]
+    cmd = [sys.executable, "-u", str(PROJECT_ROOT / "scripts" / "build_index.py")]
     if req.full:
         cmd.append("--full")
 
@@ -1224,51 +1224,59 @@ async def admin_reindex(req: ReindexRequest):
 
 
 async def _monitor_index_process():
-    """subprocess stdout을 읽어 _index_log_queue에 전달"""
+    """subprocess stdout을 한 줄씩 읽어 _index_log_queue에 실시간 전달"""
     global _index_process
 
     if _index_process is None or _index_process.stdout is None:
         return
 
-    loop = asyncio.get_event_loop()
     start_time = time.time()
+    queue = _index_log_queue
 
-    def _read_lines():
-        """블로킹 stdout 읽기 (스레드에서 실행)"""
-        lines: list[str] = []
+    def _readline_blocking():
+        """블로킹 readline (스레드에서 실행)"""
         try:
-            for line in _index_process.stdout:
-                lines.append(line.rstrip())
+            return _index_process.stdout.readline()
         except Exception:
-            pass
-        return lines
+            return ""
 
-    lines = await asyncio.to_thread(_read_lines)
-
-    for line in lines:
+    while True:
+        line = await asyncio.to_thread(_readline_blocking)
+        if not line:
+            # EOF — 프로세스 종료됨
+            break
+        line = line.rstrip()
+        if not line:
+            continue
         progress = _estimate_progress(line)
-        if _index_log_queue is not None:
-            await _index_log_queue.put({
+        if queue is not None:
+            await queue.put({
                 "event": "log",
                 "data": {"message": line, "progress": progress},
             })
+            if progress > 0:
+                await queue.put({
+                    "event": "progress",
+                    "data": {"percent": progress, "status": line},
+                })
 
     elapsed = round(time.time() - start_time, 1)
     returncode = _index_process.wait()
 
-    if _index_log_queue is not None:
+    if queue is not None:
         if returncode == 0:
-            await _index_log_queue.put({
+            await queue.put({
                 "event": "done",
-                "data": {"success": True, "elapsed": elapsed},
+                "data": {"success": True, "elapsed": elapsed,
+                         "message": f"인덱싱 완료 ({elapsed}초)"},
             })
         else:
-            await _index_log_queue.put({
+            await queue.put({
                 "event": "error",
                 "data": {"message": f"인덱싱 실패 (exit code: {returncode})"},
             })
         # sentinel
-        await _index_log_queue.put(None)
+        await queue.put(None)
 
 
 def _estimate_progress(line: str) -> int:
