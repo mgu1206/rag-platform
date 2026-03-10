@@ -21,9 +21,14 @@ node_modules/
 package-lock.json
 
 # 내부 런처 (install 시 생성)
+.installed
 _start.bat
 _stop.bat
 _start.sh
+
+# Setup app build artifacts
+scripts/setup-app/dist/
+scripts/setup-app/node_modules/
 
 # 기타
 tessdata/

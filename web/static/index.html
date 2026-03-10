@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RAG Platform</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=3">
+  <link rel="stylesheet" href="/static/css/style.css?v=6">
 </head>
 <body>
   <div class="app">
@@ -32,6 +32,10 @@
         <!-- 인덱스 상태 -->
         <section class="admin-section">
           <h3 class="admin-section-title">인덱스 상태</h3>
+          <div class="admin-label" style="margin-bottom:8px;">
+            <span style="font-size:0.85em;color:#666;">소스 경로</span>
+            <input type="text" class="admin-input" id="stat-source-root" readonly style="background:#f5f5f5;cursor:default;" />
+          </div>
           <div class="status-grid">
             <div class="status-item">
               <span class="status-label">문서 수</span>
@@ -50,14 +54,10 @@
               <span class="status-value" id="stat-index-size">-</span>
             </div>
           </div>
-        </section>
-
-        <!-- 인덱싱 -->
-        <section class="admin-section">
-          <h3 class="admin-section-title">인덱싱</h3>
-          <div class="admin-btn-group">
+          <div class="admin-btn-group" style="margin-top:12px;">
             <button class="admin-btn" id="btn-incremental">증분 인덱싱</button>
             <button class="admin-btn admin-btn-danger" id="btn-full-rebuild">전체 재빌드</button>
+            <button class="admin-btn admin-btn-danger" id="btn-clear-index">인덱싱 제거</button>
           </div>
           <div class="index-progress" id="index-progress" style="display:none;">
             <div class="index-progress-track">
@@ -72,24 +72,24 @@
           <h3 class="admin-section-title">설정</h3>
           <div class="admin-form">
             <label class="admin-label">
-              <span>회사명 (company_name)</span>
-              <input type="text" class="admin-input" id="set-company-name" />
-            </label>
-            <label class="admin-label">
               <span>LLM Base URL</span>
               <input type="text" class="admin-input" id="set-llm-base-url" />
             </label>
             <label class="admin-label">
-              <span>LLM 모델</span>
-              <input type="text" class="admin-input" id="set-llm-model" />
+              <span>분류 LLM 모델</span>
+              <select class="admin-input" id="set-classify-llm-model"><option value="">로딩 중...</option></select>
             </label>
             <label class="admin-label">
-              <span>소스 루트 (source_root)</span>
-              <input type="text" class="admin-input" id="set-source-root" />
+              <span>쿼리 분해 LLM 모델</span>
+              <select class="admin-input" id="set-decomp-llm-model"><option value="">로딩 중...</option></select>
+            </label>
+            <label class="admin-label">
+              <span>질의 LLM 모델</span>
+              <select class="admin-input" id="set-llm-model"><option value="">로딩 중...</option></select>
             </label>
             <div class="admin-form-actions">
               <button class="admin-btn admin-btn-primary" id="btn-save-settings">저장</button>
-              <a href="/setup.html" class="admin-link">초기 설정으로 이동</a>
+              <a href="#" class="admin-link" id="btn-goto-setup">초기 설정으로 이동</a>
             </div>
           </div>
         </section>
@@ -126,11 +126,11 @@
     </main>
   </div>
 
-  <script src="/static/js/marked.min.js?v=3"></script>
-  <script src="/static/js/storage.js?v=3"></script>
-  <script src="/static/js/api.js?v=3"></script>
-  <script src="/static/js/ui.js?v=3"></script>
-  <script src="/static/js/admin.js?v=3"></script>
-  <script src="/static/js/app.js?v=3"></script>
+  <script src="/static/js/marked.min.js?v=6"></script>
+  <script src="/static/js/storage.js?v=6"></script>
+  <script src="/static/js/api.js?v=6"></script>
+  <script src="/static/js/ui.js?v=6"></script>
+  <script src="/static/js/admin.js?v=6"></script>
+  <script src="/static/js/app.js?v=6"></script>
 </body>
 </html>

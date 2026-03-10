@@ -9,8 +9,8 @@ Korean-language RAG (Retrieval-Augmented Generation) system for internal documen
 ## Commands
 
 ```bash
-# One-click install + setup (Windows)
-install.bat                      # venv + deps + server + browser setup wizard
+# Build setup.exe (Windows)
+scripts/build_setup.bat          # Build setup.exe (electron-builder portable)
 
 # Manual setup
 python -m venv .venv && .venv\Scripts\activate
@@ -62,7 +62,7 @@ Query → Retriever (Dense + BM25 + RRF) → Reranker (Cross-Encoder) → Genera
 ### Web Layer (`web/`)
 
 - **server.py** — FastAPI with dual-mode routing: serves `setup.html` when unconfigured, `index.html` when ready. Includes setup APIs (`/api/setup/*`), admin APIs (`/api/admin/*`), and chat APIs. Background indexing via subprocess with SSE progress streaming. Pipeline hot-reload after indexing.
-- **static/setup.html + setup.js + setup.css** — 5-step web setup wizard (document path → categories → LLM → embedding model → indexing with progress).
+- **static/setup.html + setup.js + setup.css** — 4-step web setup wizard (document path → embedding model → categories → indexing with progress). LLM config is handled by the Electron setup app.
 - **static/index.html + admin.js** — Chat UI with admin panel overlay (index status, reindexing, settings management).
 - **static/** — Vanilla JS (no framework). Uses marked.js for markdown, LocalStorage for persistence.
 
@@ -72,6 +72,11 @@ Two-phase design for separating CPU-heavy extraction from GPU-heavy embedding:
 - **Phase 1**: Scan → hash → diff against manifest → extract text → chunk → save `chunks.jsonl` + `phase1_delta.json` to `index/_build/`
 - **Phase 2**: Read chunks → embed in batches (GPU) → upsert Chroma + BM25 → update manifest → move to `index/_pending/`
 - Server swaps `_pending/` into live index on next startup (zero-downtime).
+
+### Electron Apps (`scripts/`)
+
+- **setup-app/** — Unified setup.exe (install + uninstall) built with electron-builder portable target. Auto-detects installed state (`~/rag-platform/.venv` + `node_modules` existence). Install: 9-step flow (env check → copy files → venv → GPU/PyTorch → pip deps → npm → OpenCode auth → LLM model selection → tray registration). Uninstall: 4-step flow (stop server → remove startup → remove shortcuts → delete folder). Build via `scripts/build_setup.bat`.
+- **electron/** — System tray app. Green/gray 16x16 icon. Manages OpenCode + RAG server lifecycle. Context menu: start/stop/open browser/quit. Auto-starts on Windows login via Startup folder `.bat`. Also has `--uninstall` mode (used by desktop shortcut).
 
 ## Key Design Decisions
 
@@ -88,7 +93,7 @@ The codebase, documentation, and prompts are primarily in Korean. Variable names
 
 ## OpenCode LLM Server
 
-Bundled via `package.json` (`opencode-ai` npm package). Installed alongside the Python environment during `install.bat`.
+Bundled via `package.json` (`opencode-ai` npm package). Installed alongside the Python environment during setup.
 
 ### Key API Endpoints (base: `http://localhost:4096`)
 - `GET /global/health` → `{ healthy: true, version: string }`

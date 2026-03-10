@@ -188,7 +188,7 @@ const UI = (() => {
 
   function _emptyStateHTML() {
     return `<div class="empty-state" id="empty-state">
-      <h2>XCath Dobby</h2>
+      <h2>Dobby wants free...</h2>
       <p>사내 문서 기반 Q&amp;A 어시스턴트</p>
       <p class="hint">질문을 입력하여 시작하세요</p>
     </div>`;

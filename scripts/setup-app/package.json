@@ -1,0 +1,65 @@
+{
+  "name": "rag-platform-setup",
+  "version": "1.0.0",
+  "description": "RAG Platform Setup",
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.ragplatform.setup",
+    "productName": "RAG Platform Setup",
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "RAG-Platform-Setup.exe"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html"
+    ],
+    "extraResources": [
+      {
+        "from": "../../src",
+        "to": "app-source/src"
+      },
+      {
+        "from": "../../web",
+        "to": "app-source/web"
+      },
+      {
+        "from": "../../scripts",
+        "to": "app-source/scripts",
+        "filter": ["**/*", "!setup-app/**"]
+      },
+      {
+        "from": "../../config",
+        "to": "app-source/config"
+      },
+      {
+        "from": "../../requirements.txt",
+        "to": "app-source/requirements.txt"
+      },
+      {
+        "from": "../../package.json",
+        "to": "app-source/package.json"
+      },
+      {
+        "from": "../../run_web.py",
+        "to": "app-source/run_web.py"
+      },
+      {
+        "from": "../../.ragignore",
+        "to": "app-source/.ragignore"
+      },
+      {
+        "from": "../../uninstall.bat",
+        "to": "app-source/uninstall.bat"
+      }
+    ]
+  }
+}

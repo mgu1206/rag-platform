@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG Platform 삭제</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      -webkit-app-region: no-drag;
+      user-select: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 440px;
+      padding: 0 24px;
+    }
+
+    .card {
+      background: #2a2a3e;
+      border-radius: 16px;
+      padding: 40px 32px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(205, 214, 244, 0.06);
+    }
+
+    /* Phase containers */
+    .phase {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .phase.active {
+      display: flex;
+    }
+
+    /* Icons */
+    .icon-wrapper {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .icon-wrapper.warning {
+      background: rgba(243, 139, 168, 0.12);
+    }
+
+    .icon-wrapper.success {
+      background: rgba(166, 227, 161, 0.12);
+    }
+
+    .icon-wrapper.error {
+      background: rgba(243, 139, 168, 0.12);
+    }
+
+    .icon-wrapper svg {
+      width: 36px;
+      height: 36px;
+    }
+
+    /* Typography */
+    h1 {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      text-align: center;
+      color: #cdd6f4;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: #a6adc8;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    /* Removal list */
+    .removal-list {
+      width: 100%;
+      background: rgba(30, 30, 46, 0.6);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 28px;
+      border: 1px solid rgba(205, 214, 244, 0.04);
+    }
+
+    .removal-list-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #a6adc8;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 10px;
+    }
+
+    .removal-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      font-size: 13px;
+      color: #bac2de;
+    }
+
+    .removal-item .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #f38ba8;
+      flex-shrink: 0;
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+    }
+
+    button {
+      flex: 1;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      transition: background 0.2s, transform 0.1s, opacity 0.2s;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    .btn-danger {
+      background: #f38ba8;
+      color: #1e1e2e;
+    }
+
+    .btn-danger:hover {
+      background: #f17497;
+    }
+
+    .btn-secondary {
+      background: rgba(205, 214, 244, 0.08);
+      color: #cdd6f4;
+      border: 1px solid rgba(205, 214, 244, 0.1);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(205, 214, 244, 0.12);
+    }
+
+    .btn-primary {
+      background: #a6e3a1;
+      color: #1e1e2e;
+    }
+
+    .btn-primary:hover {
+      background: #94dB8e;
+    }
+
+    .btn-full {
+      flex: unset;
+      width: 100%;
+    }
+
+    /* Steps list */
+    .steps-list {
+      width: 100%;
+      margin-bottom: 24px;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 0;
+    }
+
+    .step + .step {
+      border-top: 1px solid rgba(205, 214, 244, 0.04);
+    }
+
+    .step-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+      transition: background 0.3s, color 0.3s;
+    }
+
+    .step-icon.pending {
+      background: rgba(205, 214, 244, 0.06);
+      color: #585b70;
+    }
+
+    .step-icon.running {
+      background: rgba(243, 139, 168, 0.15);
+      color: #f38ba8;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .step-icon.done {
+      background: rgba(166, 227, 161, 0.15);
+      color: #a6e3a1;
+    }
+
+    .step-icon.failed {
+      background: rgba(243, 139, 168, 0.15);
+      color: #f38ba8;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.9); }
+    }
+
+    .step-label {
+      font-size: 14px;
+      color: #bac2de;
+      transition: color 0.3s;
+    }
+
+    .step.active .step-label {
+      color: #cdd6f4;
+    }
+
+    .step.completed .step-label {
+      color: #a6adc8;
+    }
+
+    /* Progress bar */
+    .progress-container {
+      width: 100%;
+      margin-bottom: 12px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(205, 214, 244, 0.06);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #f38ba8, #f17497);
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
+    .progress-status {
+      font-size: 12px;
+      color: #a6adc8;
+      text-align: center;
+      margin-top: 8px;
+      min-height: 18px;
+    }
+
+    /* Error text */
+    .error-text {
+      display: none;
+      width: 100%;
+      margin-top: 16px;
+      padding: 12px 16px;
+      background: rgba(243, 139, 168, 0.08);
+      border: 1px solid rgba(243, 139, 168, 0.15);
+      border-radius: 8px;
+      font-size: 13px;
+      color: #f38ba8;
+      text-align: center;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+    }
+
+    /* Complete phase */
+    .complete-message {
+      font-size: 14px;
+      color: #a6adc8;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    /* Transition helpers */
+    .fade-in {
+      animation: fadeIn 0.3s ease forwards;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+
+      <!-- Phase 1: Confirmation -->
+      <div id="phase-confirm" class="phase active">
+        <div class="icon-wrapper warning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#f38ba8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <h1>RAG Platform 삭제</h1>
+        <p class="subtitle">RAG Platform을 삭제하시겠습니까?</p>
+        <div class="removal-list">
+          <div class="removal-list-title">다음 항목이 삭제됩니다</div>
+          <div class="removal-item"><span class="dot"></span>서버 프로세스 종료</div>
+          <div class="removal-item"><span class="dot"></span>시작프로그램 등록 해제</div>
+          <div class="removal-item"><span class="dot"></span>바탕화면 바로가기</div>
+          <div class="removal-item"><span class="dot"></span>설치 폴더</div>
+        </div>
+        <div class="btn-row">
+          <button id="btn-cancel" class="btn-secondary">취소</button>
+          <button id="btn-uninstall" class="btn-danger">삭제</button>
+        </div>
+      </div>
+
+      <!-- Phase 2: Progress -->
+      <div id="phase-progress" class="phase">
+        <h1>삭제 진행 중</h1>
+        <p class="subtitle">잠시만 기다려 주세요...</p>
+        <div class="steps-list">
+          <div class="step" data-step="0">
+            <div class="step-icon pending">&#9675;</div>
+            <span class="step-label">서버 종료</span>
+          </div>
+          <div class="step" data-step="1">
+            <div class="step-icon pending">&#9675;</div>
+            <span class="step-label">시작프로그램 해제</span>
+          </div>
+          <div class="step" data-step="2">
+            <div class="step-icon pending">&#9675;</div>
+            <span class="step-label">바로가기 제거</span>
+          </div>
+          <div class="step" data-step="3">
+            <div class="step-icon pending">&#9675;</div>
+            <span class="step-label">설치 폴더 삭제</span>
+          </div>
+        </div>
+        <div class="progress-container">
+          <div class="progress-track">
+            <div id="progress-bar" class="progress-fill"></div>
+          </div>
+          <div id="progress-status" class="progress-status"></div>
+        </div>
+        <div id="error-text" class="error-text"></div>
+        <button id="btn-close-error" class="btn-danger btn-full" style="display:none; margin-top:16px;">닫기</button>
+      </div>
+
+      <!-- Phase 3: Complete -->
+      <div id="phase-complete" class="phase">
+        <div class="icon-wrapper success">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#a6e3a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+        <h1>삭제 완료</h1>
+        <p id="complete-message" class="complete-message">삭제가 완료되었습니다.</p>
+        <button id="btn-close" class="btn-primary btn-full">닫기</button>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const phases = {
+        confirm: document.getElementById('phase-confirm'),
+        progress: document.getElementById('phase-progress'),
+        complete: document.getElementById('phase-complete'),
+      };
+
+      const stepElements = document.querySelectorAll('.step');
+      const stepIcons = {
+        pending: '\u25CB',  // ○
+        running: '\u25CF',  // ●
+        done: '\u2713',     // ✓
+        failed: '\u2717',   // ✗
+      };
+
+      function showPhase(name) {
+        Object.values(phases).forEach(p => {
+          p.style.display = 'none';
+          p.classList.remove('active', 'fade-in');
+        });
+        phases[name].style.display = 'flex';
+        phases[name].classList.add('active', 'fade-in');
+      }
+
+      function updateStepStatus(index, status) {
+        const step = document.querySelector(`.step[data-step="${index}"]`);
+        if (!step) return;
+
+        const icon = step.querySelector('.step-icon');
+
+        // Clear previous state classes
+        icon.classList.remove('pending', 'running', 'done', 'failed');
+        icon.classList.add(status);
+        icon.textContent = stepIcons[status] || stepIcons.pending;
+
+        // Update step styling
+        step.classList.remove('active', 'completed');
+        if (status === 'running') {
+          step.classList.add('active');
+        } else if (status === 'done') {
+          step.classList.add('completed');
+        }
+
+        // Update status text
+        const statusEl = document.getElementById('progress-status');
+        const label = step.querySelector('.step-label').textContent;
+        if (status === 'running') {
+          statusEl.textContent = label + '...';
+        } else if (status === 'done') {
+          statusEl.textContent = label + ' 완료';
+        } else if (status === 'failed') {
+          statusEl.textContent = label + ' 실패';
+        }
+      }
+
+      // Confirm phase
+      document.getElementById('btn-uninstall').addEventListener('click', () => {
+        showPhase('progress');
+        window.electronAPI.startUninstall();
+      });
+
+      document.getElementById('btn-cancel').addEventListener('click', () => {
+        window.electronAPI.cancelUninstall();
+      });
+
+      // Progress events
+      window.electronAPI.onStep(({ index, status }) => {
+        updateStepStatus(index, status);
+      });
+
+      window.electronAPI.onProgress(({ percent }) => {
+        document.getElementById('progress-bar').style.width = percent + '%';
+      });
+
+      window.electronAPI.onComplete(({ message }) => {
+        showPhase('complete');
+        if (message) {
+          document.getElementById('complete-message').textContent = message;
+        }
+      });
+
+      window.electronAPI.onError(({ message }) => {
+        const errorEl = document.getElementById('error-text');
+        errorEl.textContent = message;
+        errorEl.style.display = 'block';
+
+        const closeBtn = document.getElementById('btn-close-error');
+        closeBtn.style.display = 'block';
+      });
+
+      // Close buttons
+      document.getElementById('btn-close').addEventListener('click', () => {
+        window.electronAPI.closeWindow();
+      });
+
+      document.getElementById('btn-close-error').addEventListener('click', () => {
+        window.electronAPI.closeWindow();
+      });
+    });
+  </script>
+</body>
+</html>

@@ -20,6 +20,25 @@ from src.query_decomposer import QueryDecomposer
 
 logger = logging.getLogger(__name__)
 
+# 간단한 인사/잡담 — RAG 검색 불필요
+_CHITCHAT_PATTERNS = {
+    "안녕", "안녕하세요", "반갑습니다", "하이", "헬로", "hi", "hello",
+    "감사합니다", "감사", "고마워", "고맙습니다", "ㄱㅅ", "ㅎㅇ",
+    "네", "아니오", "예", "응", "ㅇㅇ", "ㄴㄴ", "ㅎㅎ", "ㅋㅋ",
+    "잘 부탁", "도움", "테스트",
+}
+
+
+def _is_chitchat(question: str) -> bool:
+    """RAG 검색 없이 LLM에 직접 전달해도 되는 간단 질의인지 판별."""
+    q = question.strip().rstrip("?!.~").strip()
+    if len(q) <= 10 and q in _CHITCHAT_PATTERNS:
+        return True
+    # 매우 짧은 질의 (3자 이하)는 잡담 가능성 높음
+    if len(q) <= 3:
+        return True
+    return False
+
 
 class RAGPipeline:
     def __init__(self):
@@ -90,7 +109,29 @@ class RAGPipeline:
         """
         start = time.time()
 
-        # 0. Query Decomposition
+        # 0. 간단 인사/잡담 — RAG 건너뛰고 LLM 직접 응답
+        if _is_chitchat(question):
+            logger.info("잡담 감지, RAG 생략: %s", question[:30])
+            result = self.generator.generate(
+                question, [],
+                question_type="chitchat",
+                session_id=session_id,
+            )
+            elapsed = time.time() - start
+            return {
+                "question": question,
+                "answer": result["answer"],
+                "citations": [],
+                "question_type": "chitchat",
+                "session_id": result.get("session_id"),
+                "retrieved_count": 0,
+                "reranked_count": 0,
+                "elapsed": elapsed,
+                "error": None,
+                "sub_queries": None,
+            }
+
+        # 0b. Query Decomposition
         if self.decomposer:
             logger.info("쿼리 분해 시작: %s", question[:50])
             sub_queries = self.decomposer.decompose(question, max_queries=QUERY_DECOMP_MAX_QUERIES)
@@ -184,7 +225,28 @@ class RAGPipeline:
         """
         start = time.time()
 
-        # 0. Query Decomposition
+        # 0. 간단 인사/잡담 — RAG 건너뛰고 LLM 직접 응답
+        if _is_chitchat(question):
+            logger.info("잡담 감지 (stream), RAG 생략: %s", question[:30])
+            yield {"event": "status", "step": "generating"}
+            result = self.generator.generate(
+                question, [],
+                question_type="chitchat",
+                session_id=session_id,
+            )
+            elapsed = time.time() - start
+            yield {
+                "event": "done",
+                "answer": result["answer"],
+                "citations": [],
+                "session_id": result.get("session_id"),
+                "question_type": "chitchat",
+                "elapsed": elapsed,
+                "sub_queries": None,
+            }
+            return
+
+        # 0b. Query Decomposition
         if self.decomposer:
             yield {"event": "status", "step": "decomposing"}
             sub_queries = self.decomposer.decompose(question, max_queries=QUERY_DECOMP_MAX_QUERIES)

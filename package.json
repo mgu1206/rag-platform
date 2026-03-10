@@ -2,7 +2,11 @@
   "name": "rag-platform",
   "private": true,
   "description": "RAG Platform - OpenCode LLM server dependency",
+  "scripts": {
+    "build:setup": "cd scripts/setup-app && npm install && npx electron-builder --win portable"
+  },
   "dependencies": {
+    "electron": "^35.7.5",
     "opencode-ai": "*"
   }
 }

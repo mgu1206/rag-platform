@@ -3,17 +3,16 @@
  *
  * Steps:
  *   1. Document path (folder browser)
- *   2. LLM server settings (classify + query)
- *   3. Embedding model
- *   4. Scan & categorize
- *   5. Categorization results + indexing
+ *   2. Embedding model
+ *   3. Scan & categorize
+ *   4. Categorization results + indexing
  */
 (() => {
   "use strict";
 
   // ── State ──────────────────────────────────────
   let currentStep = 1;
-  const totalSteps = 5;
+  const totalSteps = 4;
   let scanData = null;
   let indexingES = null;
   let categorizeES = null;
@@ -28,7 +27,6 @@
   const els = {
     // Auth
     authBanner: $("#auth-banner"),
-    // btn-opencode-auth is dynamically created in showAuthBanner()
     authStatus: $("#auth-status"),
     // Banner
     banner: $("#configured-banner"),
@@ -51,37 +49,23 @@
     browserList: $("#browser-list"),
     btnBrowserSelect: $("#btn-browser-select"),
     btnBrowserCancel: $("#btn-browser-cancel"),
-    // Step 2 — LLM settings
-    classifyLlmUrl: $("#classify-llm-url"),
-    classifyLlmModel: $("#classify-llm-model"),
-    btnRefreshModels: $("#btn-refresh-models"),
-    btnTestClassifyLlm: $("#btn-test-classify-llm"),
-    testClassifyResult: $("#test-classify-result"),
-    queryLlmModel: $("#query-llm-model"),
-    btnTestQueryLlm: $("#btn-test-query-llm"),
-    testQueryResult: $("#test-query-result"),
-    errorClassifyModel: $("#error-classify-model"),
-    errorQueryModel: $("#error-query-model"),
-    errorLlm: $("#error-llm"),
-    btnNext2: $("#btn-next-2"),
-    // Step 3 — Embedding
+    // Step 2 — Embedding
     embedModel: $("#embed-model"),
     rerankerModel: $("#reranker-model"),
     errorEmbedModel: $("#error-embed-model"),
     errorRerankerModel: $("#error-reranker-model"),
-    btnNext3: $("#btn-next-3"),
-    // Step 4 — Categorize
+    btnNext2: $("#btn-next-2"),
+    // Step 3 — Categorize
     catPath: $("#cat-path"),
     catModeSelector: $("#cat-mode-selector"),
-    catModeLlmModel: $("#cat-mode-llm-model"),
     btnStartCategorize: $("#btn-start-categorize"),
     categorizeControls: $("#categorize-controls"),
     catProgressSection: $("#cat-progress-section"),
     catProgressBar: $("#cat-progress-bar"),
     catProgressStatus: $("#cat-progress-status"),
     catLogArea: $("#cat-log-area"),
-    btnNext4: $("#btn-next-4"),
-    // Step 5 — Results & Indexing
+    btnNext3: $("#btn-next-3"),
+    // Step 4 — Results & Indexing
     catTotal: $("#cat-total"),
     catInclude: $("#cat-include"),
     catExclude: $("#cat-exclude"),
@@ -90,8 +74,6 @@
     catSelectedCount: $("#cat-selected-count"),
     catCategoryList: $("#cat-category-list"),
     sumPath: $("#sum-path"),
-    sumClassifyLlm: $("#sum-classify-llm"),
-    sumQueryLlm: $("#sum-query-llm"),
     sumEmbed: $("#sum-embed"),
     sumReranker: $("#sum-reranker"),
     btnStartIndex: $("#btn-start-index"),
@@ -102,7 +84,7 @@
     progressStatus: $("#progress-status"),
     logArea: $("#log-area"),
     completionMessage: $("#completion-message"),
-    step5Nav: $("#step-5-nav"),
+    step4Nav: $("#step-4-nav"),
   };
 
   // ── Initialization ─────────────────────────────
@@ -121,7 +103,6 @@
       const data = await resp.json();
 
       if (!data.opencode_server_running) {
-        // OpenCode 서버 아직 안 뜸 — 자동 재시도 (최대 10회, 3초 간격)
         if (_statusRetryCount < _STATUS_MAX_RETRIES) {
           _statusRetryCount++;
           showAuthBanner("server_starting");
@@ -135,7 +116,6 @@
       _statusRetryCount = 0;
 
       if (!data.opencode_available) {
-        // 서버는 실행 중이나 인증 안 됨
         showAuthBanner("need_auth");
         return;
       }
@@ -144,11 +124,6 @@
       els.authBanner.style.display = "none";
       els.stepIndicator.style.display = "";
       $$(".setup-card").forEach((c) => c.style.display = "");
-
-      // 모델 목록 로드
-      if (!modelsLoaded) {
-        loadModels();
-      }
 
       if (data.configured) {
         els.banner.style.display = "flex";
@@ -197,9 +172,7 @@
       msg.innerHTML = "OpenCode LLM 서버가 인증되지 않았습니다.<br>아래 버튼을 클릭하여 인증을 완료하세요.";
       actions.innerHTML = '<button class="btn btn-primary" id="btn-opencode-auth" type="button">인증 시작</button>';
       hint.textContent = "인증 완료 후 이 페이지가 자동으로 새로고침됩니다.";
-      // 새로 생성된 버튼에 이벤트 바인딩
       $("#btn-opencode-auth").addEventListener("click", handleOpencodeAuth);
-      // 위자드 숨기기
       els.stepIndicator.style.display = "none";
       $$(".setup-card").forEach((c) => c.style.display = "none");
       els.banner.style.display = "none";
@@ -214,12 +187,10 @@
         '<button class="btn btn-primary" id="btn-auth-continue" type="button">설정 계속</button>' +
         '<button class="btn btn-secondary" id="btn-auth-logout" type="button">로그아웃</button>';
       hint.textContent = "";
-      // 버튼 이벤트
       $("#btn-auth-continue").addEventListener("click", () => {
         els.authBanner.style.display = "none";
       });
       $("#btn-auth-logout").addEventListener("click", handleOpencodeLogout);
-      // 위자드는 표시 상태 유지
       els.stepIndicator.style.display = "";
       $$(".setup-card").forEach((c) => c.style.display = "");
     }
@@ -249,8 +220,6 @@
       }
       const data = await resp.json();
       els.authStatus.textContent = data.message || "브라우저에서 로그인을 완료하세요.";
-
-      // Poll for auth completion
       startAuthPolling();
     } catch (err) {
       els.authStatus.textContent = `인증 시작 실패: ${err.message}`;
@@ -300,8 +269,11 @@
   // ── Event Binding ──────────────────────────────
   function bindEvents() {
     // Banner
-    els.btnReconfigure.addEventListener("click", () => {
+    els.btnReconfigure.addEventListener("click", async () => {
       els.banner.style.display = "none";
+      try {
+        await fetch("/api/admin/unload", { method: "POST" });
+      } catch { /* ignore */ }
     });
 
     // Step 1 — Browse & Scan
@@ -314,28 +286,10 @@
     els.btnBrowserSelect.addEventListener("click", browserSelectCurrent);
     els.btnBrowserCancel.addEventListener("click", closeBrowser);
 
-    // Step 2 — LLM settings
-    els.btnRefreshModels.addEventListener("click", () => loadModels());
-    els.btnTestClassifyLlm.addEventListener("click", () => {
-      testLlmConnection(
-        getLlmBaseUrl(),
-        els.classifyLlmModel.value,
-        els.testClassifyResult
-      );
-    });
-    els.btnTestQueryLlm.addEventListener("click", () => {
-      testLlmConnection(
-        getLlmBaseUrl(),
-        els.queryLlmModel.value,
-        els.testQueryResult
-      );
-    });
+    // Step 2 — Embedding
     els.btnNext2.addEventListener("click", () => validateAndAdvance(2));
 
-    // Step 3 — Embedding
-    els.btnNext3.addEventListener("click", () => validateAndAdvance(3));
-
-    // Step 4 — Categorize
+    // Step 3 — Categorize
     $$("input[name='cat-mode']").forEach((radio) => {
       radio.addEventListener("change", () => {
         $$(".cat-mode-option").forEach((o) => o.classList.remove("selected"));
@@ -343,9 +297,9 @@
       });
     });
     els.btnStartCategorize.addEventListener("click", handleStartCategorize);
-    els.btnNext4.addEventListener("click", () => validateAndAdvance(4));
+    els.btnNext3.addEventListener("click", () => validateAndAdvance(3));
 
-    // Step 5 — Results & Indexing
+    // Step 4 — Results & Indexing
     els.btnCatSelectAll.addEventListener("click", () => toggleAllCatCategories(true));
     els.btnCatDeselectAll.addEventListener("click", () => toggleAllCatCategories(false));
     els.btnStartIndex.addEventListener("click", handleStartIndexing);
@@ -475,8 +429,8 @@
     });
 
     // Step-specific hooks
-    if (step === 4) populateStep4Info();
-    if (step === 5) populateStep5();
+    if (step === 3) populateStep3Info();
+    if (step === 4) populateStep4();
   }
 
   // ── Validation ─────────────────────────────────
@@ -501,19 +455,7 @@
         }
         return true;
 
-      case 2: {
-        if (!els.classifyLlmModel.value) {
-          showError(els.errorClassifyModel, "분류용 모델을 선택해주세요.");
-          return false;
-        }
-        if (!els.queryLlmModel.value) {
-          showError(els.errorQueryModel, "질의용 모델을 선택해주세요.");
-          return false;
-        }
-        return true;
-      }
-
-      case 3:
+      case 2:
         if (!els.embedModel.value.trim()) {
           showError(els.errorEmbedModel, "임베딩 모델명을 입력해주세요.");
           els.embedModel.classList.add("error");
@@ -526,7 +468,7 @@
         }
         return true;
 
-      case 4:
+      case 3:
         if (!categorizationDone) {
           return false;
         }
@@ -609,127 +551,14 @@
     els.scanResults.style.display = "block";
   }
 
-  // ── Step 2: LLM Test ──────────────────────────
-  async function testLlmConnection(url, model, resultEl) {
-    if (!url || !model) {
-      resultEl.textContent = "URL과 모델명을 입력해주세요.";
-      resultEl.className = "test-result fail";
-      return;
-    }
-
-    resultEl.textContent = "테스트 중...";
-    resultEl.className = "test-result";
-
-    try {
-      const resp = await fetch("/api/setup/test-llm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ base_url: url, model }),
-      });
-
-      if (resp.ok) {
-        resultEl.textContent = "연결 성공";
-        resultEl.className = "test-result success";
-      } else {
-        const detail = await resp.text();
-        resultEl.textContent = `연결 실패: ${detail}`;
-        resultEl.className = "test-result fail";
-      }
-    } catch (err) {
-      resultEl.textContent = `연결 실패: ${err.message}`;
-      resultEl.className = "test-result fail";
-    }
-  }
-
-  // ── Helper: get LLM config values ─────────────
-  function getLlmBaseUrl() {
-    return els.classifyLlmUrl.value.trim() || "http://localhost:4096";
-  }
-
-  function getClassifyLlm() {
-    return {
-      url: getLlmBaseUrl(),
-      model: els.classifyLlmModel.value,
-    };
-  }
-
-  function getQueryLlm() {
-    return {
-      url: getLlmBaseUrl(),
-      model: els.queryLlmModel.value,
-    };
-  }
-
-  // ── Model loading ───────────────────────────────
-  let modelsLoaded = false;
-
-  async function loadModels() {
-    const baseUrl = getLlmBaseUrl();
-    els.btnRefreshModels.disabled = true;
-
-    try {
-      const resp = await fetch(`/api/setup/opencode/models?base_url=${encodeURIComponent(baseUrl)}`);
-      if (!resp.ok) {
-        const detail = await resp.text();
-        throw new Error(detail);
-      }
-      const data = await resp.json();
-      const models = data.models || [];
-
-      if (models.length === 0) {
-        populateSelect(els.classifyLlmModel, [], "사용 가능한 모델 없음");
-        populateSelect(els.queryLlmModel, [], "사용 가능한 모델 없음");
-        return;
-      }
-
-      populateSelect(els.classifyLlmModel, models);
-      populateSelect(els.queryLlmModel, models);
-      modelsLoaded = true;
-    } catch (err) {
-      populateSelect(els.classifyLlmModel, [], `모델 로드 실패: ${err.message}`);
-      populateSelect(els.queryLlmModel, [], `모델 로드 실패: ${err.message}`);
-    } finally {
-      els.btnRefreshModels.disabled = false;
-    }
-  }
-
-  function populateSelect(selectEl, models, emptyMsg) {
-    const prevValue = selectEl.value;
-    selectEl.innerHTML = "";
-
-    if (models.length === 0) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.disabled = true;
-      opt.selected = true;
-      opt.textContent = emptyMsg || "모델 없음";
-      selectEl.appendChild(opt);
-      return;
-    }
-
-    models.forEach((m) => {
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      opt.textContent = m.name || m.id;
-      selectEl.appendChild(opt);
-    });
-
-    // Restore previous selection if still available
-    if (prevValue && models.some((m) => m.id === prevValue)) {
-      selectEl.value = prevValue;
-    }
-  }
-
-  // ── Step 4: Categorize ────────────────────────
+  // ── Step 3: Categorize ────────────────────────
   function getSelectedCatMode() {
     const checked = $("input[name='cat-mode']:checked");
     return checked ? checked.value : "folder";
   }
 
-  function populateStep4Info() {
+  function populateStep3Info() {
     els.catPath.textContent = els.docPath.value.trim() || "-";
-    const clf = getClassifyLlm();
-    els.catModeLlmModel.textContent = clf.model || "모델 미선택";
   }
 
   async function handleStartCategorize() {
@@ -741,11 +570,6 @@
       path: els.docPath.value.trim(),
       mode,
     };
-
-    if (mode === "llm") {
-      payload.classify_llm_base_url = els.classifyLlmUrl.value.trim();
-      payload.classify_llm_model = els.classifyLlmModel.value;
-    }
 
     try {
       const resp = await fetch("/api/setup/categorize", {
@@ -762,17 +586,15 @@
       const data = await resp.json();
 
       if (mode === "folder") {
-        // 폴더 기반: 즉시 완료
         els.categorizeControls.style.display = "none";
         categorizationDone = true;
-        els.btnNext4.disabled = false;
+        els.btnNext3.disabled = false;
         appendCatLog(`폴더 기반 분류 완료: ${data.stats?.total || 0}개 파일 (${data.stats?.include || 0}개 포함, ${data.stats?.exclude || 0}개 제외)`);
         els.catProgressSection.style.display = "block";
         els.catProgressBar.style.width = "100%";
         els.catProgressBar.classList.add("done");
         els.catProgressStatus.textContent = "분류 완료";
       } else {
-        // LLM 모드: SSE 진행 표시
         els.categorizeControls.style.display = "none";
         els.catProgressSection.style.display = "block";
         connectCategorizeSSE();
@@ -828,7 +650,7 @@
       }
 
       categorizationDone = true;
-      els.btnNext4.disabled = false;
+      els.btnNext3.disabled = false;
     });
 
     es.addEventListener("error", (e) => {
@@ -860,14 +682,10 @@
     els.catLogArea.scrollTop = els.catLogArea.scrollHeight;
   }
 
-  // ── Step 5: Results & Indexing ─────────────────
-  async function populateStep5() {
+  // ── Step 4: Results & Indexing ─────────────────
+  async function populateStep4() {
     // Populate summary table
-    const clf = getClassifyLlm();
-    const qry = getQueryLlm();
     els.sumPath.textContent = els.docPath.value.trim();
-    els.sumClassifyLlm.textContent = clf.model || "-";
-    els.sumQueryLlm.textContent = qry.model || "-";
     els.sumEmbed.textContent = els.embedModel.value.trim();
     els.sumReranker.textContent = els.rerankerModel.value.trim();
 
@@ -884,14 +702,9 @@
 
   function renderCategoryResults(data) {
     const files = data.files || {};
-    const stats = data.stats || {};
-
-    els.catTotal.textContent = stats.total || 0;
-    els.catInclude.textContent = stats.include || 0;
-    els.catExclude.textContent = stats.exclude || 0;
 
     // Group files by category_label
-    const categoryMap = {};  // label -> { count, includeCount, excludeCount }
+    const categoryMap = {};
     for (const [relPath, info] of Object.entries(files)) {
       const label = info.category_label || "미분류";
       if (!categoryMap[label]) {
@@ -917,14 +730,16 @@
           <input type="checkbox" ${!allExcluded ? "checked" : ""}
                  data-index="${i}"
                  data-label="${escapeAttr(label)}"
-                 data-count="${info.count}">
+                 data-count="${info.count}"
+                 data-include="${info.includeCount}"
+                 data-exclude="${info.excludeCount}">
           <span class="category-name">${escapeHtml(label)}</span>
           <span class="category-meta">${info.count}개 파일</span>
         </label>
       `;
     }).join("");
 
-    // Listen for changes
+    els.catCategoryList.removeEventListener("change", updateCatSelectedCount);
     els.catCategoryList.addEventListener("change", updateCatSelectedCount);
     updateCatSelectedCount();
   }
@@ -935,9 +750,24 @@
   }
 
   function updateCatSelectedCount() {
-    const total = $$("#cat-category-list input[type=checkbox]").length;
-    const checked = $$("#cat-category-list input[type=checkbox]:checked").length;
-    els.catSelectedCount.textContent = `${checked}/${total}개 선택됨`;
+    const allBoxes = $$("#cat-category-list input[type=checkbox]");
+    const checkedBoxes = $$("#cat-category-list input[type=checkbox]:checked");
+    els.catSelectedCount.textContent = `${checkedBoxes.length}/${allBoxes.length}개 선택됨`;
+
+    let totalFiles = 0;
+    let includeFiles = 0;
+    let excludeFiles = 0;
+    allBoxes.forEach((cb) => {
+      totalFiles += parseInt(cb.dataset.count || 0, 10);
+    });
+    checkedBoxes.forEach((cb) => {
+      includeFiles += parseInt(cb.dataset.count || 0, 10);
+    });
+    excludeFiles = totalFiles - includeFiles;
+
+    els.catTotal.textContent = totalFiles;
+    els.catInclude.textContent = includeFiles;
+    els.catExclude.textContent = excludeFiles;
   }
 
   function getSelectedCatLabels() {
@@ -977,7 +807,7 @@
     els.progressBar.classList.remove("done");
     els.progressSection.style.display = "none";
     els.indexingControls.style.display = "block";
-    els.step5Nav.style.display = "flex";
+    els.step4Nav.style.display = "flex";
     els.btnStartIndex.disabled = false;
     els.btnStartIndex.textContent = "인덱싱 시작";
     els.btnCancelIndex.disabled = false;
@@ -993,16 +823,9 @@
     setCategoryControlsEnabled(false);
 
     try {
-      const clf = getClassifyLlm();
-      const qry = getQueryLlm();
-
-      // 1. Save settings
+      // 1. Save settings (LLM settings are already in .env from installer)
       const savePayload = {
         source_root: els.docPath.value.trim(),
-        classify_llm_base_url: clf.url,
-        classify_llm_model: clf.model,
-        llm_base_url: qry.url,
-        llm_model: qry.model,
         embedding_model: els.embedModel.value.trim(),
         reranker_model: els.rerankerModel.value.trim(),
         selected_categories: getSelectedCatLabels(),
@@ -1034,13 +857,13 @@
       // 3. Show progress UI
       els.indexingControls.style.display = "none";
       els.progressSection.style.display = "block";
-      els.step5Nav.style.display = "none";
+      els.step4Nav.style.display = "none";
 
       // 4. Connect SSE
       connectIndexSSE();
 
     } catch (err) {
-      appendLog(`[오류] ${err.message}`);
+      els.progressStatus.textContent = `오류: ${err.message}`;
       els.btnStartIndex.disabled = false;
       els.btnStartIndex.textContent = "인덱싱 시작";
       els.progressSection.style.display = "block";
@@ -1053,30 +876,23 @@
     const es = new EventSource("/api/admin/reindex/stream");
     indexingES = es;
 
-    es.addEventListener("log", (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const msg = data.message || data.line || e.data;
-        appendLog(msg);
-        // log 이벤트에도 progress가 포함될 수 있음
-        if (data.progress > 0) {
-          els.progressBar.style.width = data.progress + "%";
-          els.progressStatus.textContent = msg;
-        } else if (els.progressStatus.textContent === "준비 중...") {
-          // 첫 로그가 오면 "준비 중..." → 실제 상태로 변경
-          els.progressStatus.textContent = "진행 중...";
-        }
-      } catch {
-        appendLog(e.data);
-      }
-    });
-
     es.addEventListener("progress", (e) => {
       try {
         const data = JSON.parse(e.data);
-        const pct = data.percent || 0;
-        els.progressBar.style.width = pct + "%";
-        els.progressStatus.textContent = data.status || `진행 중... ${pct}%`;
+        const step = data.step || "";
+        const current = data.current || 0;
+        const total = data.total || 0;
+        const message = data.message || "";
+
+        if (total > 0) {
+          const pct = Math.round(current / total * 100);
+          els.progressBar.style.width = pct + "%";
+          els.progressStatus.textContent = `${step} (${current}/${total})`;
+        } else if (message) {
+          els.progressStatus.textContent = message;
+        } else if (step) {
+          els.progressStatus.textContent = step;
+        }
       } catch {
         // ignore parse errors
       }
@@ -1087,14 +903,13 @@
       indexingES = null;
       els.progressBar.style.width = "100%";
       els.progressBar.classList.add("done");
-      els.progressStatus.textContent = "완료";
 
+      let msg = "인덱싱이 완료되었습니다.";
       try {
         const data = JSON.parse(e.data);
-        appendLog(data.message || "인덱싱이 완료되었습니다.");
-      } catch {
-        appendLog("인덱싱이 완료되었습니다.");
-      }
+        msg = data.message || msg;
+      } catch {}
+      els.progressStatus.textContent = msg;
 
       els.btnCancelIndex.style.display = "none";
       handleIndexingComplete();
@@ -1106,13 +921,12 @@
           const data = JSON.parse(e.data);
           const msg = data.message || "알 수 없는 오류";
           if (msg.includes("취소")) {
-            appendLog(`[취소] ${msg}`);
             handleIndexingCancelled();
             return;
           }
-          appendLog(`[오류] ${msg}`);
+          els.progressStatus.textContent = `오류: ${msg}`;
         } catch {
-          appendLog("[오류] SSE 연결 오류");
+          els.progressStatus.textContent = "SSE 연결 오류";
         }
       }
     });
@@ -1120,28 +934,24 @@
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED) {
         if (!els.progressBar.classList.contains("done")) {
-          appendLog("[연결 종료] 서버 연결이 끊어졌습니다.");
+          els.progressStatus.textContent = "서버 연결이 끊어졌습니다.";
         }
       }
-    };
-
-    es.onmessage = (e) => {
-      appendLog(e.data);
     };
   }
 
   async function handleIndexingComplete() {
-    appendLog("파이프라인 재로드 중...");
+    els.progressStatus.textContent = "파이프라인 재로드 중...";
 
     try {
       const resp = await fetch("/api/admin/reload", { method: "POST" });
       if (!resp.ok) {
-        appendLog("[경고] 파이프라인 재로드에 실패했습니다. 서버를 재시작해주세요.");
+        els.progressStatus.textContent = "파이프라인 재로드 실패. 서버를 재시작해주세요.";
       } else {
-        appendLog("파이프라인 재로드 완료.");
+        els.progressStatus.textContent = "완료";
       }
     } catch {
-      appendLog("[경고] 파이프라인 재로드 요청 실패.");
+      els.progressStatus.textContent = "파이프라인 재로드 요청 실패.";
     }
 
     els.completionMessage.style.display = "block";

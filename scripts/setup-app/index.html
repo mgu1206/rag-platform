@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG Platform</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      -webkit-app-region: no-drag;
+      user-select: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+      padding: 0 24px;
+    }
+
+    .card {
+      background: #2a2a3e;
+      border-radius: 16px;
+      padding: 36px 32px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(205, 214, 244, 0.06);
+    }
+
+    /* ── Sections ─────────────────────────────────── */
+
+    .section {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .section.active {
+      display: flex;
+    }
+
+    /* ── Icons ────────────────────────────────────── */
+
+    .icon-wrapper {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .icon-wrapper.warning {
+      background: rgba(243, 139, 168, 0.12);
+    }
+
+    .icon-wrapper.success {
+      background: rgba(166, 227, 161, 0.12);
+    }
+
+    .icon-wrapper.error {
+      background: rgba(243, 139, 168, 0.12);
+    }
+
+    .icon-wrapper.info {
+      background: rgba(137, 180, 250, 0.12);
+    }
+
+    .icon-wrapper svg {
+      width: 36px;
+      height: 36px;
+    }
+
+    /* ── Typography ───────────────────────────────── */
+
+    h1 {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      text-align: center;
+      color: #cdd6f4;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: #a6adc8;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    /* ── Steps list ───────────────────────────────── */
+
+    .steps-list {
+      width: 100%;
+      margin-bottom: 20px;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+
+    .steps-list::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .steps-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .steps-list::-webkit-scrollbar-thumb {
+      background: rgba(205, 214, 244, 0.1);
+      border-radius: 2px;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 9px 0;
+    }
+
+    .step + .step {
+      border-top: 1px solid rgba(205, 214, 244, 0.04);
+    }
+
+    .step-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+      transition: background 0.3s, color 0.3s;
+    }
+
+    .step-icon.pending {
+      background: rgba(205, 214, 244, 0.06);
+      color: #585b70;
+    }
+
+    .step-icon.running {
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .step-icon.running.accent-blue {
+      background: rgba(137, 180, 250, 0.15);
+      color: #89b4fa;
+    }
+
+    .step-icon.running.accent-red {
+      background: rgba(243, 139, 168, 0.15);
+      color: #f38ba8;
+    }
+
+    .step-icon.done {
+      background: rgba(166, 227, 161, 0.15);
+      color: #a6e3a1;
+    }
+
+    .step-icon.failed {
+      background: rgba(243, 139, 168, 0.15);
+      color: #f38ba8;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.9); }
+    }
+
+    .step-label {
+      font-size: 14px;
+      color: #bac2de;
+      transition: color 0.3s;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .step.active .step-label {
+      color: #cdd6f4;
+    }
+
+    .step.completed .step-label {
+      color: #a6adc8;
+    }
+
+    .step-msg {
+      font-size: 12px;
+      color: #6c7086;
+      flex-shrink: 0;
+      max-width: 140px;
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: color 0.3s;
+    }
+
+    .step.completed .step-msg {
+      color: #a6e3a1;
+    }
+
+    .step.failed .step-msg {
+      color: #f38ba8;
+    }
+
+    /* ── Progress bar ─────────────────────────────── */
+
+    .progress-container {
+      width: 100%;
+      margin-bottom: 12px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(205, 214, 244, 0.06);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
+    .progress-fill.blue {
+      background: linear-gradient(90deg, #89b4fa, #74c7ec);
+    }
+
+    .progress-fill.red {
+      background: linear-gradient(90deg, #f38ba8, #f17497);
+    }
+
+    .progress-status {
+      font-size: 12px;
+      color: #a6adc8;
+      text-align: center;
+      margin-top: 8px;
+      min-height: 18px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ── Buttons ──────────────────────────────────── */
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      margin-top: 4px;
+    }
+
+    button {
+      flex: 1;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      transition: background 0.2s, transform 0.1s, opacity 0.2s;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button:disabled:active {
+      transform: none;
+    }
+
+    .btn-primary {
+      background: #89b4fa;
+      color: #1e1e2e;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #74a8f7;
+    }
+
+    .btn-danger {
+      background: #f38ba8;
+      color: #1e1e2e;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: #f17497;
+    }
+
+    .btn-secondary {
+      background: rgba(205, 214, 244, 0.08);
+      color: #cdd6f4;
+      border: 1px solid rgba(205, 214, 244, 0.1);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(205, 214, 244, 0.12);
+    }
+
+    .btn-success {
+      background: #a6e3a1;
+      color: #1e1e2e;
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #94db8e;
+    }
+
+    .btn-full {
+      flex: unset;
+      width: 100%;
+    }
+
+    /* ── Removal list (uninstall confirm) ─────────── */
+
+    .removal-list {
+      width: 100%;
+      background: rgba(30, 30, 46, 0.6);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 28px;
+      border: 1px solid rgba(205, 214, 244, 0.04);
+    }
+
+    .removal-list-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #a6adc8;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 10px;
+    }
+
+    .removal-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      font-size: 13px;
+      color: #bac2de;
+    }
+
+    .removal-item .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #f38ba8;
+      flex-shrink: 0;
+    }
+
+    /* ── LLM config panel ─────────────────────────── */
+
+    .llm-panel {
+      width: 100%;
+      background: rgba(30, 30, 46, 0.6);
+      border: 1px solid rgba(205, 214, 244, 0.06);
+      border-radius: 12px;
+      padding: 24px 20px;
+      margin-bottom: 20px;
+    }
+
+    .llm-panel h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 18px;
+      color: #cdd6f4;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group:last-of-type {
+      margin-bottom: 12px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      color: #bac2de;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-weight: 400;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .badge-light {
+      background: rgba(137, 180, 250, 0.15);
+      color: #89b4fa;
+    }
+
+    .badge-accent {
+      background: rgba(249, 226, 175, 0.15);
+      color: #f9e2af;
+    }
+
+    .form-group select {
+      width: 100%;
+      padding: 10px 36px 10px 12px;
+      border: 1px solid rgba(205, 214, 244, 0.1);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      background-color: rgba(30, 30, 46, 0.8);
+      color: #cdd6f4;
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236c7086' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .form-group select:focus {
+      border-color: #89b4fa;
+      box-shadow: 0 0 0 3px rgba(137, 180, 250, 0.1);
+    }
+
+    .form-group select option {
+      background: #2a2a3e;
+      color: #cdd6f4;
+    }
+
+    .llm-note {
+      font-size: 12px;
+      color: #6c7086;
+      line-height: 1.6;
+      margin-bottom: 16px;
+    }
+
+    .llm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .llm-actions button {
+      flex: unset;
+      padding: 10px 20px;
+    }
+
+    .btn-refresh {
+      background: rgba(205, 214, 244, 0.08);
+      color: #a6adc8;
+      border: 1px solid rgba(205, 214, 244, 0.08);
+      padding: 10px 14px;
+      font-size: 15px;
+    }
+
+    .btn-refresh:hover:not(:disabled) {
+      background: rgba(205, 214, 244, 0.12);
+    }
+
+    /* ── Error display ────────────────────────────── */
+
+    .error-box {
+      width: 100%;
+      padding: 14px 16px;
+      background: rgba(243, 139, 168, 0.08);
+      border: 1px solid rgba(243, 139, 168, 0.15);
+      border-radius: 8px;
+      font-size: 13px;
+      color: #f38ba8;
+      text-align: center;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+
+    /* ── Complete message ─────────────────────────── */
+
+    .complete-message {
+      font-size: 14px;
+      color: #a6adc8;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    /* ── Transition ───────────────────────────────── */
+
+    .fade-in {
+      animation: fadeIn 0.3s ease forwards;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+
+      <!-- ============================================ -->
+      <!-- HOME: Fresh install                          -->
+      <!-- ============================================ -->
+      <div id="home-fresh" class="section">
+        <div class="icon-wrapper info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#89b4fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </div>
+        <h1>RAG Platform</h1>
+        <p class="subtitle">RAG Platform을 설치합니다.</p>
+        <div class="btn-row" style="flex-direction: column; gap: 10px;">
+          <button id="btn-fresh-install" class="btn-primary btn-full">설치하기</button>
+          <button id="btn-fresh-cancel" class="btn-secondary btn-full">취소</button>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- HOME: Already installed (reinstall/uninstall)-->
+      <!-- ============================================ -->
+      <div id="home-installed" class="section">
+        <div class="icon-wrapper info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#89b4fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+        <h1>RAG Platform</h1>
+        <p class="subtitle">이미 설치되어 있습니다.</p>
+        <div class="btn-row" style="flex-direction: column; gap: 10px;">
+          <button id="btn-installed-reinstall" class="btn-primary btn-full">재설치</button>
+          <button id="btn-installed-uninstall" class="btn-danger btn-full">삭제하기</button>
+          <button id="btn-installed-cancel" class="btn-secondary btn-full">취소</button>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- INSTALL: Progress                            -->
+      <!-- ============================================ -->
+      <div id="install-progress" class="section">
+        <div class="icon-wrapper info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#89b4fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </div>
+        <h1>RAG Platform 설치</h1>
+        <p class="subtitle">설치가 진행 중입니다. 잠시만 기다려 주세요...</p>
+
+        <div class="steps-list" id="install-steps">
+          <div class="step" data-step="0">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">환경 확인</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="1">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">파일 복사</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="2">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">가상환경 생성</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="3">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">GPU 감지 & PyTorch</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="4">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">Python 의존성</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="5">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">npm 패키지</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="6">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">OpenCode 인증</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="7">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">LLM 모델 설정</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="8">
+            <div class="step-icon pending accent-blue">&#9675;</div>
+            <span class="step-label">트레이 앱 등록</span>
+            <span class="step-msg"></span>
+          </div>
+        </div>
+
+        <div class="progress-container">
+          <div class="progress-track">
+            <div id="install-progress-bar" class="progress-fill blue"></div>
+          </div>
+          <div id="install-status" class="progress-status"></div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-install-cancel" class="btn-secondary btn-full">취소</button>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- INSTALL: LLM Config                          -->
+      <!-- ============================================ -->
+      <div id="install-llm" class="section">
+        <div class="llm-panel">
+          <h2>LLM 모델 설정</h2>
+
+          <div class="form-group">
+            <label>분류용 LLM <span class="badge badge-light">경량 모델 권장</span></label>
+            <select id="llm-classify"></select>
+          </div>
+
+          <div class="form-group">
+            <label>쿼리 분해용 LLM <span class="badge badge-light">경량 모델 권장</span></label>
+            <select id="llm-decomp"></select>
+          </div>
+
+          <div class="form-group">
+            <label>질의용 LLM <span class="badge badge-accent">고성능 모델 권장</span></label>
+            <select id="llm-query"></select>
+          </div>
+
+          <div class="llm-note">
+            분류/분해는 비용 절감을 위해 경량 모델을, 질의용은 품질을 위해 고성능 모델을 추천합니다.
+          </div>
+
+          <div class="llm-actions">
+            <button id="btn-llm-refresh" class="btn-refresh" title="모델 목록 새로고침">&#x1f504;</button>
+            <button id="btn-llm-apply" class="btn-primary">적용</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- INSTALL: Complete                            -->
+      <!-- ============================================ -->
+      <div id="install-complete" class="section">
+        <div class="icon-wrapper success">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#a6e3a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+        <h1>설치 완료</h1>
+        <p id="install-complete-msg" class="complete-message">설치가 완료되었습니다!</p>
+        <button id="btn-install-done" class="btn-success btn-full">완료</button>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- INSTALL: Error                               -->
+      <!-- ============================================ -->
+      <div id="install-error" class="section">
+        <div class="icon-wrapper error">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#f38ba8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="15" y1="9" x2="9" y2="15"/>
+            <line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+        </div>
+        <h1>설치 실패</h1>
+        <div id="install-error-msg" class="error-box"></div>
+        <button id="btn-install-error-close" class="btn-secondary btn-full">닫기</button>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- UNINSTALL: Confirm                           -->
+      <!-- ============================================ -->
+      <div id="uninstall-confirm" class="section">
+        <div class="icon-wrapper warning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#f38ba8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <h1>RAG Platform 삭제</h1>
+        <p class="subtitle">RAG Platform을 삭제하시겠습니까?</p>
+
+        <div class="removal-list">
+          <div class="removal-list-title">다음 항목이 삭제됩니다</div>
+          <div class="removal-item"><span class="dot"></span>서버 프로세스 종료</div>
+          <div class="removal-item"><span class="dot"></span>시작프로그램 등록 해제</div>
+          <div class="removal-item"><span class="dot"></span>바탕화면 바로가기</div>
+          <div class="removal-item"><span class="dot"></span>설치 폴더</div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-uninstall-cancel" class="btn-secondary">취소</button>
+          <button id="btn-uninstall-start" class="btn-danger">삭제</button>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- UNINSTALL: Progress                          -->
+      <!-- ============================================ -->
+      <div id="uninstall-progress" class="section">
+        <h1>삭제 진행 중</h1>
+        <p class="subtitle">잠시만 기다려 주세요...</p>
+
+        <div class="steps-list" id="uninstall-steps">
+          <div class="step" data-step="0">
+            <div class="step-icon pending accent-red">&#9675;</div>
+            <span class="step-label">서버 종료</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="1">
+            <div class="step-icon pending accent-red">&#9675;</div>
+            <span class="step-label">시작프로그램 해제</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="2">
+            <div class="step-icon pending accent-red">&#9675;</div>
+            <span class="step-label">바로가기 제거</span>
+            <span class="step-msg"></span>
+          </div>
+          <div class="step" data-step="3">
+            <div class="step-icon pending accent-red">&#9675;</div>
+            <span class="step-label">설치 폴더 삭제</span>
+            <span class="step-msg"></span>
+          </div>
+        </div>
+
+        <div class="progress-container">
+          <div class="progress-track">
+            <div id="uninstall-progress-bar" class="progress-fill red"></div>
+          </div>
+          <div id="uninstall-status" class="progress-status"></div>
+        </div>
+
+        <div id="uninstall-error-inline" class="error-box" style="display: none;"></div>
+        <button id="btn-uninstall-error-close" class="btn-danger btn-full" style="display: none;">닫기</button>
+      </div>
+
+      <!-- ============================================ -->
+      <!-- UNINSTALL: Complete                          -->
+      <!-- ============================================ -->
+      <div id="uninstall-complete" class="section">
+        <div class="icon-wrapper success">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#a6e3a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+        <h1>삭제 완료</h1>
+        <p id="uninstall-complete-msg" class="complete-message">삭제가 완료되었습니다.</p>
+        <button id="btn-uninstall-done" class="btn-success btn-full">닫기</button>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ── Constants ──────────────────────────────── */
+
+      var STEP_ICONS = {
+        pending: '\u25CB',   // ○
+        running: '\u25CF',   // ●
+        done:    '\u2713',   // ✓
+        failed:  '\u2717'    // ✗
+      };
+
+      /* ── Section management ─────────────────────── */
+
+      var allSections = document.querySelectorAll('.section');
+
+      function showSection(id) {
+        for (var i = 0; i < allSections.length; i++) {
+          allSections[i].classList.remove('active', 'fade-in');
+        }
+        var el = document.getElementById(id);
+        if (el) {
+          el.classList.add('active', 'fade-in');
+        }
+      }
+
+      /* ── Step update helpers ────────────────────── */
+
+      function updateStep(containerId, index, state, message) {
+        var container = document.getElementById(containerId);
+        if (!container) return;
+
+        var stepEl = container.querySelector('.step[data-step="' + index + '"]');
+        if (!stepEl) return;
+
+        var icon = stepEl.querySelector('.step-icon');
+        var msgEl = stepEl.querySelector('.step-msg');
+
+        // Remove previous state classes, keep accent class
+        icon.classList.remove('pending', 'running', 'done', 'failed');
+        icon.classList.add(state);
+        icon.textContent = STEP_ICONS[state] || STEP_ICONS.pending;
+
+        // Step styling
+        stepEl.classList.remove('active', 'completed', 'failed');
+        if (state === 'running') {
+          stepEl.classList.add('active');
+        } else if (state === 'done') {
+          stepEl.classList.add('completed');
+        } else if (state === 'failed') {
+          stepEl.classList.add('failed');
+        }
+
+        // Message
+        if (message && msgEl) {
+          msgEl.textContent = message;
+        }
+      }
+
+      /* ── INSTALL UI ─────────────────────────────── */
+
+      var installListenersWired = false;
+
+      function wireInstallListeners() {
+        if (installListenersWired) return;
+        installListenersWired = true;
+
+        // Step updates
+        window.setupAPI.onStep(function (data) {
+          updateStep('install-steps', data.index, data.state, data.message);
+
+          // Update status text from step label
+          var stepEl = document.querySelector('#install-steps .step[data-step="' + data.index + '"]');
+          if (stepEl) {
+            var label = stepEl.querySelector('.step-label').textContent;
+            var statusEl = document.getElementById('install-status');
+            if (data.state === 'running') {
+              statusEl.textContent = label + '...';
+            } else if (data.state === 'done') {
+              statusEl.textContent = label + ' 완료';
+            } else if (data.state === 'failed') {
+              statusEl.textContent = label + ' 실패';
+            }
+          }
+        });
+
+        // Progress bar
+        window.setupAPI.onProgress(function (data) {
+          document.getElementById('install-progress-bar').style.width = data.percent + '%';
+        });
+
+        // Status text
+        window.setupAPI.onStatus(function (data) {
+          document.getElementById('install-status').textContent = data.message;
+        });
+
+        // LLM config event
+        window.setupAPI.onLlmConfig(function (data) {
+          populateModelSelects(data.models);
+          showSection('install-llm');
+        });
+
+        // Complete
+        window.setupAPI.onComplete(function (data) {
+          var msgEl = document.getElementById('install-complete-msg');
+          if (data.message) {
+            msgEl.textContent = data.message;
+          }
+          showSection('install-complete');
+        });
+
+        // Error
+        window.setupAPI.onError(function (data) {
+          document.getElementById('install-error-msg').textContent = data.message;
+          showSection('install-error');
+        });
+
+        // Cancel button
+        document.getElementById('btn-install-cancel').addEventListener('click', function () {
+          window.setupAPI.cancelInstall();
+        });
+
+        // Complete button
+        document.getElementById('btn-install-done').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+
+        // Error close button
+        document.getElementById('btn-install-error-close').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+
+        // LLM refresh button
+        document.getElementById('btn-llm-refresh').addEventListener('click', function () {
+          var btn = this;
+          btn.disabled = true;
+          btn.style.animation = 'spin 0.6s linear';
+          window.setupAPI.refreshModels();
+          setTimeout(function () {
+            btn.disabled = false;
+            btn.style.animation = '';
+          }, 1500);
+        });
+
+        // LLM apply button
+        document.getElementById('btn-llm-apply').addEventListener('click', function () {
+          var classify = document.getElementById('llm-classify').value;
+          var decomp = document.getElementById('llm-decomp').value;
+          var query = document.getElementById('llm-query').value;
+
+          if (!classify || !decomp || !query) return;
+
+          this.disabled = true;
+          this.textContent = '적용 중...';
+
+          window.setupAPI.submitLlmConfig({
+            classify: classify,
+            decomp: decomp,
+            query: query
+          });
+
+          // Return to progress view
+          showSection('install-progress');
+        });
+      }
+
+      function initInstallUI() {
+        wireInstallListeners();
+        showSection('install-progress');
+        window.setupAPI.startInstall();
+      }
+
+      /* ── Model select population ────────────────── */
+
+      function populateModelSelects(models) {
+        var selects = ['llm-classify', 'llm-decomp', 'llm-query'];
+
+        for (var s = 0; s < selects.length; s++) {
+          var select = document.getElementById(selects[s]);
+          if (!select) continue;
+
+          // Preserve current selection
+          var currentVal = select.value;
+          select.innerHTML = '';
+
+          // Placeholder
+          var placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = '모델을 선택하세요';
+          placeholder.disabled = true;
+          placeholder.selected = true;
+          select.appendChild(placeholder);
+
+          // Add models
+          for (var i = 0; i < models.length; i++) {
+            var opt = document.createElement('option');
+            opt.value = models[i].id;
+            opt.textContent = models[i].name || models[i].id;
+            select.appendChild(opt);
+          }
+
+          // Restore previous selection if available
+          if (currentVal) {
+            select.value = currentVal;
+          }
+        }
+      }
+
+      /* ── UNINSTALL UI ───────────────────────────── */
+
+      function initUninstallUI() {
+        showSection('uninstall-confirm');
+
+        // Confirm button
+        document.getElementById('btn-uninstall-start').addEventListener('click', function () {
+          showSection('uninstall-progress');
+          window.setupAPI.startUninstall();
+        });
+
+        // Cancel button
+        document.getElementById('btn-uninstall-cancel').addEventListener('click', function () {
+          window.setupAPI.cancelUninstall();
+        });
+
+        // Step updates
+        window.setupAPI.onUninstallStep(function (data) {
+          updateStep('uninstall-steps', data.index, data.status || data.state, data.message);
+
+          // Update status text
+          var stepEl = document.querySelector('#uninstall-steps .step[data-step="' + data.index + '"]');
+          if (stepEl) {
+            var label = stepEl.querySelector('.step-label').textContent;
+            var statusEl = document.getElementById('uninstall-status');
+            var state = data.status || data.state;
+            if (state === 'running') {
+              statusEl.textContent = label + '...';
+            } else if (state === 'done') {
+              statusEl.textContent = label + ' 완료';
+            } else if (state === 'failed') {
+              statusEl.textContent = label + ' 실패';
+            }
+          }
+        });
+
+        // Progress
+        window.setupAPI.onUninstallProgress(function (data) {
+          document.getElementById('uninstall-progress-bar').style.width = data.percent + '%';
+        });
+
+        // Complete
+        window.setupAPI.onUninstallComplete(function (data) {
+          var msgEl = document.getElementById('uninstall-complete-msg');
+          if (data.message) {
+            msgEl.textContent = data.message;
+          }
+          showSection('uninstall-complete');
+        });
+
+        // Error
+        window.setupAPI.onUninstallError(function (data) {
+          var errorEl = document.getElementById('uninstall-error-inline');
+          errorEl.textContent = data.message;
+          errorEl.style.display = 'block';
+
+          var closeBtn = document.getElementById('btn-uninstall-error-close');
+          closeBtn.style.display = 'block';
+        });
+
+        // Close buttons
+        document.getElementById('btn-uninstall-done').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+
+        document.getElementById('btn-uninstall-error-close').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+      }
+
+      /* ── Init ───────────────────────────────────── */
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        var mode = await window.setupAPI.getMode();
+
+        if (mode === 'fresh') {
+          initFreshUI();
+        } else if (mode === 'installed') {
+          initInstalledUI();
+        } else if (mode === 'install') {
+          // --install flag: skip home, go straight to progress
+          initInstallUI();
+        } else {
+          // --uninstall flag: skip home, go straight to confirm
+          initUninstallUI();
+        }
+      });
+
+      /* ── HOME: Fresh install ─────────────────────── */
+
+      function initFreshUI() {
+        showSection('home-fresh');
+
+        document.getElementById('btn-fresh-install').addEventListener('click', function () {
+          initInstallUI();
+        });
+
+        document.getElementById('btn-fresh-cancel').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+      }
+
+      /* ── HOME: Already installed ─────────────────── */
+
+      function initInstalledUI() {
+        showSection('home-installed');
+
+        document.getElementById('btn-installed-reinstall').addEventListener('click', function () {
+          initReinstallUI();
+        });
+
+        document.getElementById('btn-installed-uninstall').addEventListener('click', function () {
+          initUninstallUI();
+        });
+
+        document.getElementById('btn-installed-cancel').addEventListener('click', function () {
+          window.setupAPI.closeWindow();
+        });
+      }
+
+      /* ── REINSTALL: silent uninstall → install ───── */
+
+      function initReinstallUI() {
+        wireInstallListeners();
+        showSection('install-progress');
+        document.getElementById('install-status').textContent = '기존 설치 제거 중...';
+        window.setupAPI.startReinstall();
+      }
+    })();
+  </script>
+</body>
+</html>

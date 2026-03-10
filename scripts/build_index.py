@@ -52,12 +52,25 @@ from src.scanner import scan_documents
 from src.manifest import IndexManifest, compute_file_hash
 from src.loader import load_document
 from src.chunker import chunk_text
+_LOG_FILE = INDEX_DIR / "build.log"
+INDEX_DIR.mkdir(parents=True, exist_ok=True)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%H:%M:%S",
+    handlers=[
+        logging.FileHandler(str(_LOG_FILE), encoding="utf-8", mode="w"),
+    ],
 )
 logger = logging.getLogger(__name__)
+
+
+def _emit(step: str, current: int, total: int, message: str = ""):
+    """구조화된 진행 상태를 stdout으로 출력 (서버가 파싱)."""
+    import json as _j
+    payload = {"step": step, "current": current, "total": total, "message": message}
+    print(f"##PROGRESS##{_j.dumps(payload, ensure_ascii=False)}", flush=True)
 
 CHUNKS_JSONL = INDEX_DIR / "chunks.jsonl"
 EXTRACT_PROGRESS = INDEX_DIR / "extract_progress.json"
@@ -248,6 +261,7 @@ def phase1_extract(targets: list[dict], hashes: dict[str, str],
         "=== Phase 1 시작: %d/%d 파일 추출, %d 워커 ===",
         len(remaining), len(targets), workers,
     )
+    _emit("텍스트 추출", 0, len(targets), f"텍스트 추출 시작 (총 {len(targets)}개 파일)")
 
     success_count = 0
     fail_count = 0
@@ -275,6 +289,7 @@ def phase1_extract(targets: list[dict], hashes: dict[str, str],
                     )
                     fail_count += 1
                     done_set.add(rel_path)
+                    _emit("텍스트 추출", done_count, total)
                     continue
 
                 # JSONL에 청크 기록
@@ -302,12 +317,12 @@ def phase1_extract(targets: list[dict], hashes: dict[str, str],
                     "[%d/%d] %s → %d 청크",
                     done_count, total, entry["abs_path"].name, len(chunks),
                 )
+                _emit("텍스트 추출", done_count, total)
 
                 # 주기적 체크포인트
                 if done_count % checkpoint_interval == 0:
                     jsonl_f.flush()
                     _save_progress(done_set)
-                    logger.info("체크포인트 저장: %d 파일 완료", done_count)
 
     # 최종 progress 저장
     _save_progress(done_set)
@@ -357,6 +372,7 @@ def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
     from src.indexer import Indexer
     import chromadb
 
+    _emit("임베딩 모델 로딩", 0, 1, "임베딩 모델을 로딩하고 있습니다...")
     logger.info("임베딩 모델 로딩...")
     indexer = Indexer(
         embedding_model=EMBEDDING_MODEL,
@@ -404,36 +420,46 @@ def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
     import torch
 
     logger.info("=== 스트리밍 임베딩+저장 시작: %d 청크, batch_size=%d ===", total_chunks, embed_batch_size)
+    _emit("임베딩", 0, total_chunks, f"임베딩 시작 (총 {total_chunks}개 청크)")
     embed_start = time.time()
+
+    # GPU 임베딩과 Chroma 저장을 파이프라인 병렬 처리
+    from concurrent.futures import ThreadPoolExecutor as _TPE, Future
 
     chroma_buf_ids: list[str] = []
     chroma_buf_emb: list[list[float]] = []
     chroma_buf_docs: list[str] = []
     chroma_buf_meta: list[dict] = []
     chroma_flush = 5000
+    _chroma_executor = _TPE(max_workers=1)
+    _pending_flush: Future | None = None
+
+    def _do_flush(ids, embs, docs, metas):
+        collection.upsert(ids=ids, embeddings=embs, documents=docs, metadatas=metas)
 
     for start in range(0, total_chunks, embed_batch_size):
         end = min(start + embed_batch_size, total_chunks)
-        batch_texts = texts[start:end]
+        batch_texts_trunc = [t[:1500] for t in texts[start:end]]
         torch.cuda.empty_cache()
-        batch_texts_trunc = [t[:1500] for t in batch_texts]
         batch_emb = indexer.model.encode(
             batch_texts_trunc, batch_size=embed_batch_size, show_progress_bar=False
         ).tolist()
 
         chroma_buf_ids.extend(chunk_ids[start:end])
         chroma_buf_emb.extend(batch_emb)
-        chroma_buf_docs.extend(batch_texts)
+        chroma_buf_docs.extend(texts[start:end])
         chroma_buf_meta.extend(metadatas[start:end])
 
         if len(chroma_buf_ids) >= chroma_flush:
-            collection.upsert(
-                ids=chroma_buf_ids,
-                embeddings=chroma_buf_emb,
-                documents=chroma_buf_docs,
-                metadatas=chroma_buf_meta,
+            # 이전 flush 완료 대기 후 새 flush 비동기 실행
+            if _pending_flush is not None:
+                _pending_flush.result()
+            _pending_flush = _chroma_executor.submit(
+                _do_flush,
+                list(chroma_buf_ids), list(chroma_buf_emb),
+                list(chroma_buf_docs), list(chroma_buf_meta),
             )
-            logger.info("Chroma flush: %d/%d (%.1f%%)", end, total_chunks, end / total_chunks * 100)
+            logger.info("Chroma flush (async): %d/%d (%.1f%%)", end, total_chunks, end / total_chunks * 100)
             chroma_buf_ids.clear()
             chroma_buf_emb.clear()
             chroma_buf_docs.clear()
@@ -442,19 +468,18 @@ def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
         if start % (embed_batch_size * 5) == 0:
             torch.cuda.empty_cache()
 
-        logger.info(
-            "임베딩 진행: %d/%d (%.1f%%)",
-            end, total_chunks, end / total_chunks * 100,
-        )
+        logger.info("임베딩 진행: %d/%d (%.1f%%)", end, total_chunks, end / total_chunks * 100)
+        _emit("임베딩", end, total_chunks)
+
+    # 이전 flush 완료 대기
+    if _pending_flush is not None:
+        _pending_flush.result()
 
     # 남은 버퍼 flush
     if chroma_buf_ids:
-        collection.upsert(
-            ids=chroma_buf_ids,
-            embeddings=chroma_buf_emb,
-            documents=chroma_buf_docs,
-            metadatas=chroma_buf_meta,
-        )
+        _do_flush(chroma_buf_ids, chroma_buf_emb, chroma_buf_docs, chroma_buf_meta)
+
+    _chroma_executor.shutdown(wait=True)
 
     embed_elapsed = time.time() - embed_start
     logger.info(
@@ -464,10 +489,13 @@ def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
     logger.info("Chroma 저장 완료: %d 청크", collection.count())
 
     # ── BM25 재빌드 ──
+    _emit("BM25 인덱스 생성", 0, 1, "BM25 검색 인덱스를 생성하고 있습니다...")
     logger.info("BM25 재빌드...")
     indexer.rebuild_bm25()
+    _emit("BM25 인덱스 생성", 1, 1)
 
     # ── 매니페스트 업데이트 ──
+    _emit("매니페스트 저장", 0, 1, "인덱스 정보를 저장하고 있습니다...")
     logger.info("매니페스트 업데이트...")
     manifest = IndexManifest(MANIFEST_PATH)
 
@@ -485,6 +513,7 @@ def phase2_index(embed_batch_size: int = 64) -> tuple[int, int]:
         manifest.set(info["rel_path"], info["hash"], did, cids)
 
     manifest.save()
+    _emit("매니페스트 저장", 1, 1)
     logger.info("매니페스트 저장 완료: %d 문서", len(doc_chunk_map))
 
     # ── chunks.jsonl 정리 (중복 제거된 최신 상태로 덮어쓰기) ──
@@ -535,12 +564,14 @@ def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
     from src.indexer import Indexer
     import chromadb
 
+    _emit("임베딩 모델 로딩", 0, 1, "임베딩 모델을 로딩하고 있습니다...")
     logger.info("임베딩 모델 로딩...")
     indexer = Indexer(
         embedding_model=EMBEDDING_MODEL,
         chroma_dir=CHROMA_DIR,
         bm25_path=BM25_PATH,
     )
+    _emit("임베딩 모델 로딩", 1, 1)
 
     CHROMA_DIR.mkdir(parents=True, exist_ok=True)
     client = chromadb.PersistentClient(path=str(CHROMA_DIR))
@@ -587,7 +618,10 @@ def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
 
         if target_chunks:
             import torch
+            from concurrent.futures import ThreadPoolExecutor as _TPE2, Future as _Future2
 
+            tc_total = len(target_chunks)
+            _emit("임베딩", 0, tc_total, f"임베딩 시작 (총 {tc_total}개 청크)")
             texts = [c["text"] for c in target_chunks]
             chunk_ids = [f"{c['doc_id']}_{c['metadata']['chunk_index']}" for c in target_chunks]
             metadatas = [c["metadata"] for c in target_chunks]
@@ -597,9 +631,14 @@ def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
             chroma_buf_docs: list[str] = []
             chroma_buf_meta: list[dict] = []
             chroma_flush = 5000
+            _chroma_exec = _TPE2(max_workers=1)
+            _pend_flush: _Future2 | None = None
 
-            for start in range(0, len(target_chunks), embed_batch_size):
-                end = min(start + embed_batch_size, len(target_chunks))
+            def _do_upsert(ids, embs, docs, metas):
+                collection.upsert(ids=ids, embeddings=embs, documents=docs, metadatas=metas)
+
+            for start in range(0, tc_total, embed_batch_size):
+                end = min(start + embed_batch_size, tc_total)
                 torch.cuda.empty_cache()
                 batch_emb = indexer.model.encode(
                     [t[:1500] for t in texts[start:end]],
@@ -613,25 +652,26 @@ def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
                 chroma_buf_meta.extend(metadatas[start:end])
 
                 if len(chroma_buf_ids) >= chroma_flush:
-                    collection.upsert(
-                        ids=chroma_buf_ids,
-                        embeddings=chroma_buf_emb,
-                        documents=chroma_buf_docs,
-                        metadatas=chroma_buf_meta,
+                    if _pend_flush is not None:
+                        _pend_flush.result()
+                    _pend_flush = _chroma_exec.submit(
+                        _do_upsert,
+                        list(chroma_buf_ids), list(chroma_buf_emb),
+                        list(chroma_buf_docs), list(chroma_buf_meta),
                     )
-                    logger.info("Chroma upsert flush: %d/%d", end, len(target_chunks))
+                    logger.info("Chroma upsert flush (async): %d/%d", end, tc_total)
                     chroma_buf_ids.clear()
                     chroma_buf_emb.clear()
                     chroma_buf_docs.clear()
                     chroma_buf_meta.clear()
 
+                _emit("임베딩", end, tc_total)
+
+            if _pend_flush is not None:
+                _pend_flush.result()
             if chroma_buf_ids:
-                collection.upsert(
-                    ids=chroma_buf_ids,
-                    embeddings=chroma_buf_emb,
-                    documents=chroma_buf_docs,
-                    metadatas=chroma_buf_meta,
-                )
+                _do_upsert(chroma_buf_ids, chroma_buf_emb, chroma_buf_docs, chroma_buf_meta)
+            _chroma_exec.shutdown(wait=True)
 
             upserted_count = len(target_chunks)
             logger.info("Chroma upsert 완료: %d 청크", upserted_count)
@@ -645,10 +685,13 @@ def phase2_index_incremental(embed_batch_size: int = 64) -> tuple[int, int]:
                 doc_chunk_map[did].append(cid)
 
     # ── BM25 재빌드 (Chroma 전체에서 조회) ──
+    _emit("BM25 인덱스 생성", 0, 1, "BM25 검색 인덱스를 생성하고 있습니다...")
     logger.info("BM25 재빌드 (Chroma 전체)...")
     indexer.rebuild_bm25()
+    _emit("BM25 인덱스 생성", 1, 1)
 
     # ── 매니페스트 업데이트 ──
+    _emit("매니페스트 저장", 0, 1, "인덱스 정보를 저장하고 있습니다...")
     logger.info("매니페스트 업데이트...")
     manifest = IndexManifest(MANIFEST_PATH)
     manifest.load()
@@ -827,13 +870,19 @@ def main() -> None:
     parser.add_argument("--full", action="store_true", help="전체 재빌드 (증분 무시)")
     parser.add_argument("--phase", type=int, choices=[1, 2], default=0,
                         help="실행할 단계 (0=둘 다, 1=추출만, 2=임베딩만)")
-    parser.add_argument("--workers", type=int, default=8, help="Phase 1 병렬 워커 수")
+    parser.add_argument("--workers", type=int, default=0,
+                        help="Phase 1 병렬 워커 수 (0=CPU 코어 수 자동)")
     parser.add_argument("--embed-batch", type=int, default=0,
                         help="Phase 2 임베딩 배치 크기 (0=GPU VRAM 기반 자동)")
     parser.add_argument("--shadow", action="store_true",
                         help="무중단 모드: Phase 2를 _build/에서 실행 후 _pending/으로 승격")
     parser.add_argument("--unsync", action="store_true", help="OneDrive 클라우드 전용 전환")
     args = parser.parse_args()
+
+    # 워커 수 자동 결정 (CPU 코어 수)
+    if args.workers <= 0:
+        args.workers = os.cpu_count() or 8
+        logger.info("자동 워커 수: %d (CPU 코어 수)", args.workers)
 
     # 배치 크기 자동 결정
     if args.embed_batch <= 0:
@@ -851,9 +900,11 @@ def main() -> None:
 
     if run_phase1:
         # ── 1. 스캔 ──
+        _emit("문서 스캔", 0, 1, "소스 디렉토리를 스캔하고 있습니다...")
         logger.info("소스 디렉토리 스캔: %s", SOURCE_ROOT)
         scanned = scan_documents(SOURCE_ROOT, RAGIGNORE_PATH)
         logger.info("스캔 결과: %d 파일", len(scanned))
+        _emit("문서 스캔", 1, 1, f"스캔 완료: {len(scanned)}개 파일")
 
         # ── 1b. 카테고리 필터 (categorize_final.json) ──
         if CATEGORIZE_PATH.is_file():
@@ -882,8 +933,10 @@ def main() -> None:
         if not args.full:
             manifest.load()
 
+        _emit("파일 해시 계산", 0, len(scanned), f"파일 변경 감지 중 ({len(scanned)}개 파일)...")
         logger.info("파일 해시 계산 중 (%d 파일)...", len(scanned))
         hashes = _compute_hashes(scanned)
+        _emit("파일 해시 계산", len(scanned), len(scanned))
         added, changed, removed = _diff(scanned, hashes, manifest)
         targets = changed + added
 

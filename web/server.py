@@ -84,6 +84,18 @@ def _parse_env_file() -> dict[str, str]:
     return result
 
 
+def _reload_config():
+    """서버 실행 중 .env가 변경된 경우, src.config 모듈의 값을 갱신"""
+    import importlib
+    import src.config as cfg_mod
+    # .env 재로드
+    from dotenv import load_dotenv
+    load_dotenv(cfg_mod.PROJECT_ROOT / ".env", override=True)
+    # config 모듈 재로드 (모든 상수 재계산)
+    importlib.reload(cfg_mod)
+    logger.info("config 재로드 완료: SOURCE_ROOT=%s, CHROMA_DIR=%s", cfg_mod.SOURCE_ROOT, cfg_mod.CHROMA_DIR)
+
+
 def _write_env_file(config: dict[str, str]) -> None:
     """.env 파일에 설정 기록 (기존 값 유지하며 업데이트)"""
     existing = _parse_env_file()
@@ -180,7 +192,7 @@ async def lifespan(app: FastAPI):
     _pipeline = None
 
 
-app = FastAPI(title="RAG Platform", lifespan=lifespan)
+app = FastAPI(title="Dobby", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -275,10 +287,11 @@ class SetupTestLlmRequest(BaseModel):
 class SetupSaveRequest(BaseModel):
     source_root: str
     company_name: str = "사내"
-    llm_base_url: str = "http://localhost:4096"
-    llm_model: str = "gpt-5.2"
+    llm_base_url: str | None = None
+    llm_model: str | None = None
     classify_llm_base_url: str | None = None
     classify_llm_model: str | None = None
+    decomp_llm_model: str | None = None
     embedding_model: str = "dragonkue/BGE-m3-ko"
     reranker_model: str = "dragonkue/bge-reranker-v2-m3-ko"
     excluded_folders: list[str] = []
@@ -295,6 +308,7 @@ class AdminSettingsUpdate(BaseModel):
     llm_model: str | None = None
     classify_llm_base_url: str | None = None
     classify_llm_model: str | None = None
+    decomp_llm_model: str | None = None
     embedding_model: str | None = None
     reranker_model: str | None = None
     source_root: str | None = None
@@ -733,19 +747,23 @@ def _scan_directory(root: Path) -> list[dict]:
 @app.post("/api/setup/save")
 async def setup_save(req: SetupSaveRequest):
     """설정 저장 (.env + .ragignore)"""
-    # .env 파일 작성
+    # .env 파일 작성 (LLM 설정은 인스톨러에서 이미 저장됨 — 전달된 경우만 덮어쓰기)
     config = {
         "SOURCE_ROOT": req.source_root,
         "COMPANY_NAME": req.company_name,
-        "LLM_BASE_URL": req.llm_base_url,
-        "LLM_MODEL": req.llm_model,
         "EMBEDDING_MODEL": req.embedding_model,
         "RERANKER_MODEL": req.reranker_model,
     }
+    if req.llm_base_url:
+        config["LLM_BASE_URL"] = req.llm_base_url
+    if req.llm_model:
+        config["LLM_MODEL"] = req.llm_model
     if req.classify_llm_base_url:
         config["CLASSIFY_LLM_BASE_URL"] = req.classify_llm_base_url
     if req.classify_llm_model:
         config["CLASSIFY_LLM_MODEL"] = req.classify_llm_model
+    if req.decomp_llm_model:
+        config["QUERY_DECOMP_MODEL"] = req.decomp_llm_model
     _write_env_file(config)
 
     # .ragignore 업데이트 (제외 폴더)
@@ -862,12 +880,15 @@ async def setup_categorize(req: SetupCategorizeRequest):
     if _categorize_task is not None and not _categorize_task.done():
         raise HTTPException(status_code=409, detail="분류가 이미 실행 중입니다.")
 
-    if not req.classify_llm_base_url or not req.classify_llm_model:
-        raise HTTPException(status_code=400, detail="LLM 모드에는 서버 URL과 모델명이 필요합니다.")
+    # LLM 설정: 요청에서 전달되지 않으면 .env에서 읽기
+    llm_url = req.classify_llm_base_url or _parse_env_file().get("CLASSIFY_LLM_BASE_URL") or _parse_env_file().get("LLM_BASE_URL") or "http://localhost:4096"
+    llm_model = req.classify_llm_model or _parse_env_file().get("CLASSIFY_LLM_MODEL") or _parse_env_file().get("LLM_MODEL")
+    if not llm_model:
+        raise HTTPException(status_code=400, detail="LLM 모드에는 모델 설정이 필요합니다. 인스톨러에서 LLM을 먼저 설정하세요.")
 
     _categorize_queue = asyncio.Queue()
     _categorize_task = asyncio.create_task(
-        _run_categorization(path, req.classify_llm_base_url, req.classify_llm_model)
+        _run_categorization(path, llm_url, llm_model)
     )
 
     return {"success": True, "message": "분류 시작", "mode": "llm"}
@@ -1167,11 +1188,13 @@ async def admin_status():
             pass
         index_size_mb = round(total_bytes / (1024 * 1024), 1)
 
+    env_vars = _parse_env_file()
     return {
         "chunk_count": chunk_count,
         "doc_count": doc_count,
         "last_build": last_build,
         "index_size_mb": index_size_mb,
+        "source_root": env_vars.get("SOURCE_ROOT", ""),
     }
 
 
@@ -1186,6 +1209,7 @@ async def admin_settings():
         "llm_model": env_vars.get("LLM_MODEL", "gpt-5.2"),
         "classify_llm_base_url": env_vars.get("CLASSIFY_LLM_BASE_URL", env_vars.get("LLM_BASE_URL", "http://localhost:4096")),
         "classify_llm_model": env_vars.get("CLASSIFY_LLM_MODEL", env_vars.get("LLM_MODEL", "gpt-5.2")),
+        "decomp_llm_model": env_vars.get("QUERY_DECOMP_MODEL", env_vars.get("LLM_MODEL", "gpt-5.2")),
         "embedding_model": env_vars.get("EMBEDDING_MODEL", ""),
         "reranker_model": env_vars.get("RERANKER_MODEL", ""),
     }
@@ -1205,6 +1229,8 @@ async def admin_settings_update(req: AdminSettingsUpdate):
         updates["CLASSIFY_LLM_BASE_URL"] = req.classify_llm_base_url
     if req.classify_llm_model is not None:
         updates["CLASSIFY_LLM_MODEL"] = req.classify_llm_model
+    if req.decomp_llm_model is not None:
+        updates["QUERY_DECOMP_MODEL"] = req.decomp_llm_model
     if req.embedding_model is not None:
         updates["EMBEDDING_MODEL"] = req.embedding_model
     if req.reranker_model is not None:
@@ -1225,6 +1251,13 @@ async def admin_settings_update(req: AdminSettingsUpdate):
 _index_process: subprocess.Popen | None = None
 _index_log_queue: asyncio.Queue | None = None
 _index_task: asyncio.Task | None = None
+
+
+@app.get("/api/admin/reindex/status")
+async def admin_reindex_status():
+    """인덱싱 진행 여부 확인"""
+    running = _index_process is not None and _index_process.poll() is None
+    return {"indexing": running}
 
 
 @app.post("/api/admin/reindex")
@@ -1260,7 +1293,7 @@ async def admin_reindex(req: ReindexRequest):
 
 
 async def _monitor_index_process():
-    """subprocess stdout을 한 줄씩 읽어 _index_log_queue에 실시간 전달"""
+    """subprocess stdout에서 ##PROGRESS## 라인을 파싱하여 SSE로 전달"""
     global _index_process
 
     if _index_process is None or _index_process.stdout is None:
@@ -1269,8 +1302,10 @@ async def _monitor_index_process():
     start_time = time.time()
     queue = _index_log_queue
 
+    # 상세 로그는 파일로 기록 (build_index.py가 자체 로그 파일 사용)
+    PROGRESS_PREFIX = "##PROGRESS##"
+
     def _readline_blocking():
-        """블로킹 readline (스레드에서 실행)"""
         try:
             return _index_process.stdout.readline()
         except Exception:
@@ -1279,22 +1314,32 @@ async def _monitor_index_process():
     while True:
         line = await asyncio.to_thread(_readline_blocking)
         if not line:
-            # EOF — 프로세스 종료됨
             break
         line = line.rstrip()
         if not line:
             continue
-        progress = _estimate_progress(line)
-        if queue is not None:
-            await queue.put({
-                "event": "log",
-                "data": {"message": line, "progress": progress},
-            })
-            if progress > 0:
-                await queue.put({
-                    "event": "progress",
-                    "data": {"percent": progress, "status": line},
-                })
+
+        if line.startswith(PROGRESS_PREFIX):
+            # 구조화된 진행 상태 파싱
+            try:
+                payload = json.loads(line[len(PROGRESS_PREFIX):])
+                step = payload.get("step", "")
+                current = payload.get("current", 0)
+                total = payload.get("total", 0)
+                message = payload.get("message", "")
+                if queue is not None:
+                    await queue.put({
+                        "event": "progress",
+                        "data": {
+                            "step": step,
+                            "current": current,
+                            "total": total,
+                            "message": message,
+                        },
+                    })
+            except json.JSONDecodeError:
+                pass
+        # 기타 stdout 라인은 무시 (상세 로그는 build.log에 기록됨)
 
     elapsed = round(time.time() - start_time, 1)
     returncode = _index_process.wait()
@@ -1311,38 +1356,7 @@ async def _monitor_index_process():
                 "event": "error",
                 "data": {"message": f"인덱싱 실패 (exit code: {returncode})"},
             })
-        # sentinel
         await queue.put(None)
-
-
-def _estimate_progress(line: str) -> int:
-    """로그 라인에서 진행률 추정"""
-    line_lower = line.lower()
-    if "phase 1 시작" in line_lower or "phase 1" in line_lower and "시작" in line_lower:
-        return 10
-    if "스캔 완료" in line or "스캔 결과" in line:
-        return 15
-    if "phase 1 완료" in line_lower:
-        return 40
-    if "임베딩 모델 로딩" in line:
-        return 45
-    if "임베딩 진행" in line or "스트리밍 임베딩" in line:
-        # 임베딩 진행률 파싱: "임베딩 진행: 500/1500 (33.3%)"
-        import re
-        m = re.search(r"(\d+\.\d+)%", line)
-        if m:
-            pct = float(m.group(1))
-            return int(45 + pct * 0.45)  # 45~90% 구간
-        return 60
-    if "chroma 저장 완료" in line_lower or "chroma" in line_lower and "완료" in line:
-        return 85
-    if "bm25 재빌드" in line_lower:
-        return 90
-    if "매니페스트" in line and "저장" in line:
-        return 95
-    if "phase 2 완료" in line_lower or "index build summary" in line_lower:
-        return 100
-    return -1  # 진행률 추정 불가
 
 
 @app.get("/api/admin/reindex/stream")
@@ -1394,6 +1408,44 @@ async def admin_reindex_cancel():
     return {"success": True, "message": "인덱싱이 취소되었습니다."}
 
 
+@app.post("/api/admin/clear-index")
+async def admin_clear_index():
+    """인덱싱 데이터 전체 삭제 — pipeline 언로드 후 index 디렉토리 정리"""
+    global _pipeline
+    import shutil
+    from src.config import INDEX_DIR, CHROMA_DIR, BM25_PATH, MANIFEST_PATH
+
+    # Pipeline 언로드
+    if _pipeline is not None:
+        try:
+            _pipeline.event_bus.stop()
+        except Exception:
+            pass
+        _pipeline = None
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+        import gc
+        gc.collect()
+
+    # 인덱스 파일 삭제
+    removed = []
+    for target in [CHROMA_DIR, INDEX_DIR / "_build", INDEX_DIR / "_pending"]:
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            removed.append(str(target))
+    for target in [BM25_PATH, MANIFEST_PATH]:
+        if target.is_file():
+            target.unlink()
+            removed.append(str(target))
+
+    logger.info("인덱스 데이터 삭제 완료: %s", removed)
+    return {"success": True, "message": "인덱스 데이터가 삭제되었습니다."}
+
+
 @app.post("/api/admin/shutdown")
 async def admin_shutdown():
     """서버 종료"""
@@ -1409,10 +1461,45 @@ async def admin_shutdown():
     return {"success": True, "message": "서버를 종료합니다."}
 
 
+@app.post("/api/admin/unload")
+async def admin_unload():
+    """RAG Pipeline 및 GPU 모델 언로드"""
+    global _pipeline
+
+    if _pipeline is None:
+        return {"success": True, "message": "이미 언로드 상태입니다."}
+
+    try:
+        _pipeline.event_bus.stop()
+    except Exception:
+        pass
+
+    # 모델 참조 해제
+    _pipeline = None
+
+    # GPU 메모리 해제
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            logger.info("GPU 메모리 해제 완료")
+    except Exception:
+        pass
+
+    import gc
+    gc.collect()
+
+    logger.info("Pipeline 언로드 완료")
+    return {"success": True, "message": "Pipeline 및 모델이 언로드되었습니다."}
+
+
 @app.post("/api/admin/reload")
 async def admin_reload():
     """RAG Pipeline 재로드 (인덱싱 완료 후 사용)"""
     global _pipeline
+
+    # .env 재로드 — setup에서 새로 작성된 설정을 반영
+    _reload_config()
 
     if not _is_configured():
         raise HTTPException(status_code=400, detail="설정이 완료되지 않았습니다.")
