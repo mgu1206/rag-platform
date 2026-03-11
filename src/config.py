@@ -64,6 +64,27 @@ QUERY_DECOMPOSITION = os.environ.get("QUERY_DECOMPOSITION", "0") == "1"
 QUERY_DECOMP_MAX_QUERIES = int(os.environ.get("QUERY_DECOMP_MAX_QUERIES", "5"))
 QUERY_DECOMP_MODEL = os.environ.get("QUERY_DECOMP_MODEL", LLM_MODEL)
 
+# === OpenCode Payload 옵션 ===
+# temperature (0.0~2.0, 빈 문자열이면 미설정 → 서버 기본값 사용)
+LLM_TEMPERATURE = os.environ.get("LLM_TEMPERATURE", "")
+# effort: "low" | "medium" | "high" (빈 문자열이면 미설정)
+LLM_EFFORT = os.environ.get("LLM_EFFORT", "")
+# OpenCode 에이전트 tool 전체 비활성화 (RAG 추론 전용 → ~14,800 input 토큰 절약)
+OPENCODE_TOOLS = {
+    "read": False, "write": False, "edit": False, "multiedit": False,
+    "bash": False, "glob": False, "grep": False, "webfetch": False,
+    "task": False, "skill": False, "todoread": False, "todowrite": False,
+}
+
+def get_opencode_extra_params() -> dict:
+    """temperature, effort 등 추가 payload 파라미터 반환."""
+    params = {}
+    if LLM_TEMPERATURE:
+        params["temperature"] = float(LLM_TEMPERATURE)
+    if LLM_EFFORT:
+        params["effort"] = LLM_EFFORT
+    return params
+
 # Web UI
 APP_TITLE = os.environ.get("APP_TITLE", "RAG Q&A")
 WEB_HOST = os.environ.get("WEB_HOST", "0.0.0.0")

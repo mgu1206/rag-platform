@@ -5,6 +5,8 @@ import re
 
 import requests
 
+from src.config import OPENCODE_TOOLS, get_opencode_extra_params
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,12 +72,8 @@ class QueryDecomposer:
                     {"type": "text", "text": system_prompt, "role": "system"},
                     {"type": "text", "text": user_message, "role": "user"},
                 ],
-                # OpenCode 에이전트 tool 정의 비활성화 → input 토큰 절약
-                "tools": {
-                    "read": False, "write": False, "edit": False, "multiedit": False,
-                    "bash": False, "glob": False, "grep": False, "webfetch": False,
-                    "task": False, "skill": False, "todoread": False, "todowrite": False,
-                },
+                "tools": OPENCODE_TOOLS,
+                **get_opencode_extra_params(),
             }
 
             resp = requests.post(
