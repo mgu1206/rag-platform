@@ -11,27 +11,47 @@
 - **멀티턴 대화**: 세션 기반 대화 맥락 유지
 - **웹 UI**: FastAPI + SSE 스트리밍
 - **다양한 문서 지원**: PDF, DOCX, PPTX, XLSX, Markdown
+- **원클릭 설치**: Electron 기반 setup.exe (Python/Node.js 자동 설치 포함)
+- **시스템 트레이**: 트레이 아이콘으로 서버 시작/종료/상태 관리
 
 ## 요구사항
 
+setup.exe 사용 시 Python과 Node.js가 자동 설치되므로 별도 설치 불필요합니다.
+
+수동 설치 시:
 - Python 3.11+
 - Node.js 20+ (OpenCode LLM 서버용)
-- NVIDIA GPU (6GB+ VRAM 권장)
-- CUDA 12.x
+- NVIDIA GPU (6GB+ VRAM 권장) 또는 AMD Radeon (DirectML) 또는 CPU
+- CUDA 12.x (NVIDIA GPU 사용 시)
 
 ## 설치
 
-### Windows (원클릭)
+### Windows (setup.exe)
 
 ```bash
-install.bat
+# 빌드
+scripts\build_setup.bat
+
+# 실행
+dist\RAG Platform Setup 1.0.0.exe
 ```
 
-`install.bat`이 다음을 자동 수행합니다:
-- Python 가상환경 생성 + 의존성 설치
-- GPU 감지 + PyTorch 설치 (CUDA/DirectML/CPU)
-- OpenCode LLM 서버 설치 + 인증
-- 바탕화면 바로가기 생성
+setup.exe가 다음을 자동 수행합니다:
+1. Python 3.13 설치 (미설치 시 자동 다운로드/설치)
+2. Node.js 22 설치 (미설치 시 자동 다운로드/설치)
+3. 파일 복사 → 가상환경 생성 → GPU 감지 → PyTorch 설치
+4. Python 의존성 + npm 패키지 설치
+5. OpenCode LLM 인증 + 모델 선택
+6. 트레이 앱 등록 + 서버 시작 확인
+
+### 오프라인 설치
+
+```bash
+# 오프라인 번들 빌드 (Python/Node.js 인스톨러 + wheels + node_modules 포함)
+scripts\build_offline.bat
+
+# dist\offline\ 폴더를 USB 등으로 복사 후 setup.exe 실행
+```
 
 ### 수동 설치
 
@@ -50,22 +70,9 @@ npm install
 # 4. OpenCode 인증
 npx opencode auth login
 
-# 5. 임베딩/리랭커 모델 다운로드
-# models/ 디렉토리에 아래 모델을 배치하세요:
-#   - models/BGE-m3-ko      (dragonkue/BGE-m3-ko)
-#   - models/bge-reranker-v2-m3-ko  (dragonkue/bge-reranker-v2-m3-ko)
-# 또는 EMBEDDING_MODEL, RERANKER_MODEL 환경변수로 HuggingFace 모델명 지정
-
-# 6. 서버 시작 → 웹 설정 마법사로 초기 설정
+# 5. 서버 시작 → 웹 설정 마법사로 초기 설정
 python run_web.py
 ```
-
-`setup.py`가 다음을 수행합니다:
-- 소스 문서 경로 입력
-- 카테고리(폴더) 스캔 및 선택/제외
-- 회사명, LLM 서버 URL 설정
-- `.env` 파일 생성
-- `.ragignore`에 제외 카테고리 반영
 
 ## 인덱싱
 
@@ -81,6 +88,8 @@ python scripts/build_index.py --phase 1   # 텍스트 추출만
 python scripts/build_index.py --phase 2   # 임베딩만
 ```
 
+웹 관리자 패널에서도 인덱싱 실행 가능 (SSE 진행률 표시).
+
 ## 실행
 
 ```bash
@@ -88,9 +97,9 @@ python scripts/build_index.py --phase 2   # 임베딩만
 python run_web.py
 # → http://localhost:7860
 
-# Windows: install.bat 사용 시
-# 바탕화면 'RAG Platform' 아이콘 더블클릭
-# → OpenCode (포트 3000) + RAG 서버 (포트 7860) 함께 시작
+# Windows: setup.exe 설치 후
+# 시스템 트레이 아이콘 → 서버 시작
+# 또는 바탕화면 'RAG Platform' 바로가기 사용
 ```
 
 ## CLI 질의
@@ -101,7 +110,7 @@ python scripts/query.py "검색할 질문"
 
 ## 설정
 
-모든 설정은 환경변수 또는 `.env` 파일로 관리합니다.
+모든 설정은 환경변수 또는 `.env` 파일로 관리합니다. 웹 설정 마법사(`/setup`)에서도 설정 가능합니다.
 
 | 환경변수 | 기본값 | 설명 |
 |---------|--------|------|
@@ -109,7 +118,9 @@ python scripts/query.py "검색할 질문"
 | `COMPANY_NAME` | `사내` | 프롬프트에 사용할 회사명 |
 | `LLM_BASE_URL` | `http://localhost:4096` | LLM 서버 URL |
 | `LLM_PROVIDER` | `openai` | LLM 제공자 |
-| `LLM_MODEL` | `gpt-5.2` | LLM 모델명 |
+| `LLM_MODEL` | `gpt-5.2` | 질의용 LLM 모델명 |
+| `CLASSIFY_LLM_MODEL` | `gpt-5.2` | 질문 분류용 LLM 모델명 |
+| `QUERY_DECOMP_MODEL` | `gpt-5.2` | 쿼리 분해용 LLM 모델명 |
 | `EMBEDDING_MODEL` | `./models/BGE-m3-ko` | 임베딩 모델 경로 또는 HF 모델명 |
 | `RERANKER_MODEL` | `./models/bge-reranker-v2-m3-ko` | 리랭커 모델 경로 또는 HF 모델명 |
 | `CHUNK_SIZE` | `2400` | 청크 최대 문자 수 |
@@ -124,7 +135,6 @@ python scripts/query.py "검색할 질문"
 | `CONTEXT_WINDOW` | `1` | 인접 청크 확장 범위 (±N) |
 | `QUERY_DECOMPOSITION` | `1` | 쿼리 분해 활성화 (`0`=비활성화) |
 | `QUERY_DECOMP_MAX_QUERIES` | `5` | 최대 서브쿼리 수 |
-| `QUERY_DECOMP_MODEL` | `gpt-5.2` | 쿼리 분해용 LLM 모델 |
 | `WEB_PORT` | `7860` | 웹 서버 포트 |
 | `APP_TITLE` | `RAG Q&A` | 웹 UI 제목 |
 
@@ -155,14 +165,15 @@ python scripts/query.py "검색할 질문"
 **/datasheet/**
 ```
 
-`setup.py`에서 카테고리를 제외하면 자동으로 `.ragignore`에 추가됩니다.
+웹 설정 마법사에서 카테고리를 제외하면 자동으로 `.ragignore`에 추가됩니다.
 
 ## 프로젝트 구조
 
 ```
 ├── run_web.py              # 웹 서버 진입점
 ├── requirements.txt        # Python 의존성
-├── .env                    # 환경 설정 (setup.py가 생성)
+├── package.json            # OpenCode LLM 서버 (npm)
+├── .env                    # 환경 설정 (설정 마법사가 생성)
 ├── .ragignore              # 인덱싱 제외 패턴
 ├── config/
 │   └── synonyms.json       # 도메인 동의어 사전
@@ -175,18 +186,23 @@ python scripts/query.py "검색할 질문"
 │   ├── manifest.py         # 증분 인덱싱용 매니페스트 관리
 │   ├── retriever.py        # 하이브리드 검색 (Dense + BM25 + RRF)
 │   ├── reranker.py         # Cross-Encoder 리랭킹 (고정/적응형)
-│   ├── query_decomposer.py # LLM 기반 쿼리 분해 (서브쿼리 생성)
+│   ├── query_decomposer.py # LLM 기반 쿼리 분해
 │   ├── generator.py        # LLM 프롬프트 + 응답 생성
 │   ├── pipeline.py         # RAG 파이프라인 오케스트레이션
 │   └── event_bus.py        # 백그라운드 이벤트 브로드캐스터
 ├── web/
 │   ├── server.py           # FastAPI 서버 + SSE 스트리밍
 │   └── static/             # 프론트엔드 (HTML/CSS/JS)
-└── scripts/
-    ├── setup.py            # 초기 설정 위자드
-    ├── build_index.py      # 인덱싱 실행
-    ├── query.py            # CLI 질의
-    └── check_index.py      # 인덱스 상태 확인
+├── scripts/
+│   ├── build_index.py      # 인덱싱 실행
+│   ├── build_setup.bat     # setup.exe 빌드
+│   ├── build_offline.bat   # 오프라인 설치파일 빌드
+│   ├── setup.py            # CLI 설정 위자드
+│   ├── query.py            # CLI 질의
+│   ├── check_index.py      # 인덱스 상태 확인
+│   ├── setup-app/          # Electron 설치 앱 (setup.exe)
+│   └── electron/           # Electron 트레이 앱
+└── models/                 # 임베딩/리랭커 모델 (로컬)
 ```
 
 ## 라이선스
