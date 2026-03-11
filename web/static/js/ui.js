@@ -116,7 +116,7 @@ const UI = (() => {
     _scrollToBottom();
   }
 
-  function finalizeStreamingMessage(answer, citations, elapsed) {
+  function finalizeStreamingMessage(answer, citations, elapsed, debug) {
     const el = document.getElementById("streaming-msg");
     if (!el) return;
 
@@ -127,9 +127,7 @@ const UI = (() => {
     if (citations && citations.length > 0) {
       html += _renderCitations(citations);
     }
-    if (elapsed != null) {
-      html += `<div class="message-meta">${elapsed.toFixed(1)}초</div>`;
-    }
+    html += _renderMeta(elapsed, debug);
     el.innerHTML = html;
     _scrollToBottom();
   }
@@ -147,12 +145,28 @@ const UI = (() => {
       if (msg.citations && msg.citations.length > 0) {
         html += _renderCitations(msg.citations);
       }
-      if (msg.elapsed != null) {
-        html += `<div class="message-meta">${msg.elapsed.toFixed(1)}초</div>`;
-      }
+      html += _renderMeta(msg.elapsed, msg.debug);
       el.innerHTML = html;
     }
     return el;
+  }
+
+  function _renderMeta(elapsed, debug) {
+    const parts = [];
+    if (elapsed != null) parts.push(`${elapsed.toFixed(1)}초`);
+    if (debug) {
+      if (debug.model) parts.push(debug.model);
+      if (debug.llm_time) parts.push(`LLM ${debug.llm_time}s`);
+      if (debug.tokens) {
+        const t = debug.tokens;
+        parts.push(`in:${t.input} out:${t.output}` + (t.cache_read ? ` cache:${t.cache_read}` : ""));
+      }
+      if (debug.retries > 0) parts.push(`재시도:${debug.retries}`);
+      if (debug.empty_responses > 0) parts.push(`빈응답:${debug.empty_responses}`);
+      if (debug.error) parts.push(`ERR: ${debug.error}`);
+    }
+    if (parts.length === 0) return "";
+    return `<div class="message-meta">${parts.join(" · ")}</div>`;
   }
 
   function _renderCitations(citations) {

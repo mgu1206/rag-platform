@@ -7,6 +7,6 @@
   },
   "dependencies": {
     "electron": "^35.7.5",
-    "opencode-ai": "*"
+    "opencode-ai": "1.2.22"
   }
 }

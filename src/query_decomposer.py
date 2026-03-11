@@ -22,25 +22,32 @@ JSON 배열로만 반환하세요: ["쿼리1", "쿼리2", ...]"""
 
 
 class QueryDecomposer:
-    def __init__(self, base_url: str, model: str):
+    def __init__(self, base_url: str, model: str, provider: str = "openai"):
         """
         base_url: OpenCode server URL
         model: LLM 모델 ID
+        provider: LLM 제공자 (예: "openai")
         """
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.provider = provider
         self._session_id: str | None = None
-        logger.info("QueryDecomposer 초기화: %s @ %s", model, base_url)
+        logger.info("QueryDecomposer 초기화: %s/%s @ %s", provider, model, base_url)
 
-    def _ensure_session(self) -> str:
-        """세션이 없으면 생성, 있으면 재사용"""
-        if self._session_id:
-            return self._session_id
+    def _create_session(self) -> str:
+        """매 호출마다 새 세션 생성 (누적 방지)"""
         resp = requests.post(f"{self.base_url}/session", timeout=10)
         resp.raise_for_status()
-        self._session_id = resp.json()["id"]
-        logger.info("QueryDecomposer 세션 생성: %s", self._session_id)
-        return self._session_id
+        sid = resp.json()["id"]
+        logger.info("QueryDecomposer 세션 생성: %s", sid)
+        return sid
+
+    def _delete_session(self, session_id: str):
+        """세션 삭제"""
+        try:
+            requests.delete(f"{self.base_url}/session/{session_id}", timeout=5)
+        except Exception:
+            pass
 
     def decompose(self, question: str, max_queries: int = 5) -> list[str]:
         """사용자 질문을 3~max_queries개 서브쿼리로 분해.
@@ -50,48 +57,61 @@ class QueryDecomposer:
         반환: 서브쿼리 리스트 (첫 번째는 항상 원본 질문)
         """
         try:
-            session_id = self._ensure_session()
+            session_id = self._create_session()
             system_prompt = DECOMPOSE_PROMPT.format(max_queries=max_queries)
             user_message = f"다음 질문을 서브쿼리로 분해하세요:\n\n{question}"
 
             payload = {
                 "model": {
-                    "providerID": "openai",
+                    "providerID": self.provider,
                     "modelID": self.model,
-                    "effort": "low",
                 },
                 "parts": [
                     {"type": "text", "text": system_prompt, "role": "system"},
                     {"type": "text", "text": user_message, "role": "user"},
                 ],
+                # OpenCode 에이전트 tool 정의 비활성화 → input 토큰 절약
+                "tools": {
+                    "read": False, "write": False, "edit": False, "multiedit": False,
+                    "bash": False, "glob": False, "grep": False, "webfetch": False,
+                    "task": False, "skill": False, "todoread": False, "todowrite": False,
+                },
             }
 
             resp = requests.post(
                 f"{self.base_url}/session/{session_id}/message",
                 json=payload,
-                timeout=30,
+                timeout=60,
             )
 
             # 세션 만료 → 새 세션으로 재시도
             if resp.status_code in (404, 410):
                 logger.warning("QueryDecomposer 세션 만료, 재생성")
                 self._session_id = None
-                session_id = self._ensure_session()
+                session_id = self._create_session()
                 resp = requests.post(
                     f"{self.base_url}/session/{session_id}/message",
                     json=payload,
-                    timeout=30,
+                    timeout=60,
                 )
 
             resp.raise_for_status()
 
             # 응답 파싱
+            raw = resp.text.strip()
+            if not raw:
+                logger.warning("QueryDecomposer: 빈 응답")
+                return [question]
+
             data = resp.json()
             parts = data.get("parts", [])
             text = ""
             for p in parts:
                 if p.get("type") == "text" and p.get("text"):
                     text += p["text"]
+
+            # 세션 정리
+            self._delete_session(session_id)
 
             # JSON 배열 추출
             sub_queries = self._parse_queries(text, question)
@@ -107,12 +127,7 @@ class QueryDecomposer:
             return [question]
 
     def _parse_queries(self, text: str, original: str) -> list[str]:
-        """LLM 응답에서 JSON 배열 추출.
-
-        응답에 ```json ... ``` 마크다운이 포함될 수 있으므로 처리.
-        파싱 실패 시 원본 질문만 반환.
-        """
-        # 마크다운 코드블록 제거
+        """LLM 응답에서 JSON 배열 추출."""
         cleaned = text.strip()
         if "```" in cleaned:
             match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", cleaned, re.DOTALL)
@@ -124,7 +139,6 @@ class QueryDecomposer:
             if not isinstance(queries, list) or not queries:
                 return [original]
 
-            # 원본 질문이 첫 번째가 아니면 맨 앞에 삽입
             queries = [str(q) for q in queries if q]
             if queries[0] != original:
                 queries.insert(0, original)

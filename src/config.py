@@ -60,7 +60,7 @@ LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai")
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-5.2")
 
 # Query Decomposition
-QUERY_DECOMPOSITION = os.environ.get("QUERY_DECOMPOSITION", "1") == "1"
+QUERY_DECOMPOSITION = os.environ.get("QUERY_DECOMPOSITION", "0") == "1"
 QUERY_DECOMP_MAX_QUERIES = int(os.environ.get("QUERY_DECOMP_MAX_QUERIES", "5"))
 QUERY_DECOMP_MODEL = os.environ.get("QUERY_DECOMP_MODEL", LLM_MODEL)
 

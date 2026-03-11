@@ -150,12 +150,13 @@
           content: data.answer,
           citations: data.citations,
           elapsed: data.elapsed,
+          debug: data.debug || null,
         };
         Storage.addMessage(localId, botMsg);
 
         // UI 갱신 (현재 보고 있는 세션일 때만)
         if (isActiveNow()) {
-          UI.finalizeStreamingMessage(data.answer, data.citations, data.elapsed);
+          UI.finalizeStreamingMessage(data.answer, data.citations, data.elapsed, data.debug);
         }
 
         _cleanupStream(localId);

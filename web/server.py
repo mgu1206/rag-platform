@@ -156,10 +156,68 @@ _pipeline = None  # RAGPipeline | None
 _semaphore: asyncio.Semaphore | None = None
 
 
+async def _opencode_session_watchdog():
+    """주기적으로 오래된 OpenCode 세션을 정리 (누적 시 서버 hang 방지)."""
+    INTERVAL = 60  # 1분
+    STALE_MS = 300_000  # 5분 (밀리초)
+    while True:
+        await asyncio.sleep(INTERVAL)
+        try:
+            now_ms = int(time.time() * 1000)
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(f"{LLM_BASE_URL}/session", timeout=5)
+                if resp.status_code != 200:
+                    continue
+                sessions = resp.json()
+                if isinstance(sessions, dict):
+                    sessions = sessions.get("sessions", sessions.get("data", []))
+                deleted = 0
+                for s in sessions:
+                    updated = s.get("time", {}).get("updated", 0)
+                    if now_ms - updated > STALE_MS:
+                        sid = s.get("id", "")
+                        if sid:
+                            try:
+                                await client.delete(f"{LLM_BASE_URL}/session/{sid}", timeout=3)
+                                deleted += 1
+                            except Exception:
+                                pass
+                if deleted:
+                    logger.info("OpenCode 세션 와치독: %d개 만료 세션 삭제", deleted)
+        except Exception:
+            pass
+
+
+async def _cleanup_opencode_sessions():
+    """서버 시작 시 기존 OpenCode 세션 전체 정리."""
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{LLM_BASE_URL}/session", timeout=5)
+            if resp.status_code != 200:
+                return
+            sessions = resp.json()
+            if isinstance(sessions, dict):
+                sessions = sessions.get("sessions", sessions.get("data", []))
+            for s in sessions:
+                sid = s.get("id", "")
+                if sid:
+                    try:
+                        await client.delete(f"{LLM_BASE_URL}/session/{sid}", timeout=3)
+                    except Exception:
+                        pass
+            if sessions:
+                logger.info("OpenCode 기존 세션 %d개 정리 완료", len(sessions))
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _pipeline, _semaphore
     _semaphore = asyncio.Semaphore(2)  # GPU OOM 방지
+
+    # OpenCode 기존 세션 정리
+    await _cleanup_opencode_sessions()
 
     # 무중단 증분 빌드 결과가 있으면 먼저 swap
     try:
@@ -182,8 +240,12 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("설정 미완료 또는 인덱스 없음 — setup 모드로 시작")
 
+    # 세션 와치독 시작
+    watchdog_task = asyncio.create_task(_opencode_session_watchdog())
+
     yield
 
+    watchdog_task.cancel()
     if _pipeline:
         try:
             _pipeline.event_bus.stop()
@@ -237,6 +299,7 @@ class QueryResponse(BaseModel):
     elapsed: float
     error: str | None = None
     sub_queries: list[str] | None = None
+    debug: dict | None = None
 
 
 class SessionResponse(BaseModel):
@@ -1578,6 +1641,7 @@ async def query(req: QueryRequest):
         elapsed=result["elapsed"],
         error=result.get("error"),
         sub_queries=result.get("sub_queries"),
+        debug=result.get("debug"),
     )
 
 
@@ -1625,6 +1689,7 @@ async def query_instant(req: QueryRequest):
         elapsed=result["elapsed"],
         error=result.get("error"),
         sub_queries=result.get("sub_queries"),
+        debug=result.get("debug"),
     )
 
 

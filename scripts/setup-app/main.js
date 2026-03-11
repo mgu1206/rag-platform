@@ -9,13 +9,34 @@ const os = require('os');
 
 // ── Configuration ──────────────────────────────────────────────────────────────
 
+const https = require('https');
+
 const INSTALL_DIR = path.join(os.homedir(), 'rag-platform');
 const SOURCE_DIR = app.isPackaged
   ? path.join(process.resourcesPath, 'app-source')
   : path.resolve(__dirname, '../..');
 
+const BUNDLE_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'bundle')
+  : path.join(__dirname, 'bundle');
+
+// ── Python Installer ────────────────────────────────────────────────────────
+const PYTHON_VERSION = '3.13.2';
+const PYTHON_MAJOR_MINOR = '313';
+const PYTHON_INSTALLER_NAME = `python-${PYTHON_VERSION}-amd64.exe`;
+const PYTHON_DOWNLOAD_URL = `https://www.python.org/ftp/python/${PYTHON_VERSION}/${PYTHON_INSTALLER_NAME}`;
+const PYTHON_TARGET_DIR = path.join(
+  process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+  'Programs', 'Python', `Python${PYTHON_MAJOR_MINOR}`
+);
+
+// ── Node.js Installer ──────────────────────────────────────────────────────
+const NODE_VERSION = '22.14.0';
+const NODE_INSTALLER_NAME = `node-v${NODE_VERSION}-x64.msi`;
+const NODE_DOWNLOAD_URL = `https://nodejs.org/dist/v${NODE_VERSION}/${NODE_INSTALLER_NAME}`;
+
 const STEP_LABELS = [
-  '환경 확인',           // Step 0: Check python + node versions
+  '환경 확인 & 설치',    // Step 0: Check python/node, install if missing
   '파일 복사',           // Step 1: Copy src/web/scripts/config dirs + root files
   '가상환경 생성',       // Step 2: Create .venv, ensure pip works
   'GPU 감지 & PyTorch',  // Step 3: Detect GPU, install appropriate torch
@@ -23,13 +44,16 @@ const STEP_LABELS = [
   'npm 패키지',          // Step 5: npm install --omit=dev
   'OpenCode 인증',       // Step 6: Auth via temp .bat with start /wait
   'LLM 모델 설정',      // Step 7: Start opencode serve, fetch models, wait for user selection
-  '트레이 앱 등록',      // Step 8: Rename uninstall.bat, run create_shortcuts.ps1, launch tray
+  '트레이 앱 & 서버 시작', // Step 8: Register tray, start servers, wait for ready
 ];
-const STEP_WEIGHTS = [3, 5, 8, 25, 20, 10, 7, 12, 3];
+const STEP_WEIGHTS = [10, 5, 8, 25, 20, 10, 7, 12, 8];
 const TOTAL_WEIGHT = STEP_WEIGHTS.reduce((a, b) => a + b, 0);
 
 const RAG_PORT = 7860;
 const OC_PORT = 4096;
+
+console.log(`[mode] BUNDLE_DIR: ${BUNDLE_DIR}`);
+console.log(`[mode] Offline bundle: ${hasOfflineBundle() ? 'YES' : 'NO'}`);
 
 // ── Mode Detection ─────────────────────────────────────────────────────────────
 
@@ -101,6 +125,24 @@ function sendStatus(message) {
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function isPortOpen(port) {
+  const net = require('net');
+  return new Promise(resolve => {
+    const sock = new net.Socket();
+    sock.setTimeout(1000);
+    sock.once('connect', () => { sock.destroy(); resolve(true); });
+    sock.once('error', () => resolve(false));
+    sock.once('timeout', () => { sock.destroy(); resolve(false); });
+    sock.connect(port, '127.0.0.1');
+  });
+}
+
+function hasOfflineBundle() {
+  return fs.existsSync(path.join(BUNDLE_DIR, 'wheels'))
+      && fs.existsSync(path.join(BUNDLE_DIR, 'node_modules'));
+}
+const OFFLINE = hasOfflineBundle();
 
 /**
  * Spawn a child process and return a promise that resolves with stdout on exit 0.
@@ -370,6 +412,209 @@ function extractFromProvider(data) {
   return models;
 }
 
+// ── Python Installer ──────────────────────────────────────────────────────────
+
+/**
+ * Download a file via HTTPS with redirect following.
+ * onProgress(percent) is called periodically.
+ */
+function downloadFile(url, destPath, onProgress) {
+  return new Promise((resolve, reject) => {
+    const doRequest = (reqUrl) => {
+      const mod = reqUrl.startsWith('https') ? https : http;
+      mod.get(reqUrl, { timeout: 30000 }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          doRequest(res.headers.location);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          reject(new Error(`다운로드 실패: HTTP ${res.statusCode}`));
+          return;
+        }
+        const total = parseInt(res.headers['content-length'], 10) || 0;
+        let downloaded = 0;
+        const file = fs.createWriteStream(destPath);
+        res.on('data', (chunk) => {
+          downloaded += chunk.length;
+          if (onProgress && total > 0) {
+            onProgress(Math.round((downloaded / total) * 100));
+          }
+        });
+        res.pipe(file);
+        file.on('finish', () => file.close(resolve));
+        file.on('error', (err) => { fs.unlink(destPath, () => {}); reject(err); });
+        res.on('error', (err) => { fs.unlink(destPath, () => {}); reject(err); });
+      }).on('error', reject);
+    };
+    doRequest(url);
+  });
+}
+
+/**
+ * Install Python silently using the official Windows installer.
+ * Returns the path to python.exe.
+ */
+async function installPython(onStatus) {
+  // 1. Find or download the installer
+  let installerPath = '';
+
+  // Check bundled installer first
+  const bundledInstaller = path.join(BUNDLE_DIR, 'python-installer', PYTHON_INSTALLER_NAME);
+  if (fs.existsSync(bundledInstaller)) {
+    installerPath = bundledInstaller;
+    onStatus('번들된 Python 설치 프로그램 사용');
+  } else {
+    // Download from python.org
+    installerPath = path.join(os.tmpdir(), PYTHON_INSTALLER_NAME);
+    onStatus('Python 설치 프로그램 다운로드 중...');
+    await downloadFile(PYTHON_DOWNLOAD_URL, installerPath, (pct) => {
+      onStatus(`Python 다운로드 중... ${pct}%`);
+    });
+  }
+
+  // 2. Run installer silently (with timeout)
+  onStatus('Python 설치 중... (1~2분 소요)');
+  const installArgs = [
+    '/passive',               // progress bar only, no user interaction
+    'InstallAllUsers=0',
+    'PrependPath=1',
+    `TargetDir=${PYTHON_TARGET_DIR}`,
+    'Include_launcher=0',
+    'Include_test=0',
+    'Include_doc=0',
+  ];
+  await new Promise((resolve, reject) => {
+    if (cancelled) return reject(new Error('취소됨'));
+    const proc = spawn(installerPath, installArgs, {
+      cwd: os.tmpdir(),
+      shell: false,
+      windowsHide: false,     // let the progress window show
+      stdio: 'ignore',
+    });
+    currentChild = proc;
+
+    // 5-minute timeout — installer shouldn't take longer
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch {}
+      reject(new Error('Python 설치 타임아웃 (5분 초과). 수동으로 python.org에서 설치해 주세요.'));
+    }, 5 * 60 * 1000);
+
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      currentChild = null;
+      if (cancelled) reject(new Error('취소됨'));
+      else if (code === 0) resolve();
+      else reject(new Error(`Python 설치 실패 (exit code ${code}). 수동으로 python.org에서 설치해 주세요.`));
+    });
+    proc.on('error', (e) => {
+      clearTimeout(timer);
+      currentChild = null;
+      reject(e);
+    });
+  });
+
+  // 3. Cleanup temp installer
+  if (installerPath !== bundledInstaller) {
+    try { fs.unlinkSync(installerPath); } catch {}
+  }
+
+  // 4. Verify installation
+  const pythonExe = path.join(PYTHON_TARGET_DIR, 'python.exe');
+  if (!fs.existsSync(pythonExe)) {
+    throw new Error(`Python 설치 실패 — ${pythonExe} 를 찾을 수 없습니다. 수동으로 python.org에서 설치해 주세요.`);
+  }
+
+  onStatus(`Python ${PYTHON_VERSION} 설치 완료`);
+  return pythonExe;
+}
+
+/**
+ * Install Node.js silently using the official MSI installer.
+ */
+async function installNode(onStatus) {
+  // 1. Find or download the installer
+  let installerPath = '';
+
+  const bundledInstaller = path.join(BUNDLE_DIR, 'node-installer', NODE_INSTALLER_NAME);
+  if (fs.existsSync(bundledInstaller)) {
+    installerPath = bundledInstaller;
+    onStatus('번들된 Node.js 설치 프로그램 사용');
+  } else {
+    installerPath = path.join(os.tmpdir(), NODE_INSTALLER_NAME);
+    onStatus('Node.js 설치 프로그램 다운로드 중...');
+    await downloadFile(NODE_DOWNLOAD_URL, installerPath, (pct) => {
+      onStatus(`Node.js 다운로드 중... ${pct}%`);
+    });
+  }
+
+  // 2. Run MSI installer silently
+  onStatus('Node.js 설치 중... (1~2분 소요)');
+  await new Promise((resolve, reject) => {
+    if (cancelled) return reject(new Error('취소됨'));
+    const proc = spawn('msiexec', ['/i', installerPath, '/passive', '/norestart'], {
+      cwd: os.tmpdir(),
+      shell: false,
+      windowsHide: false,
+      stdio: 'ignore',
+    });
+    currentChild = proc;
+
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch {}
+      reject(new Error('Node.js 설치 타임아웃 (5분 초과). 수동으로 nodejs.org에서 설치해 주세요.'));
+    }, 5 * 60 * 1000);
+
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      currentChild = null;
+      if (cancelled) reject(new Error('취소됨'));
+      else if (code === 0) resolve();
+      else reject(new Error(`Node.js 설치 실패 (exit code ${code}). 수동으로 nodejs.org에서 설치해 주세요.`));
+    });
+    proc.on('error', (e) => {
+      clearTimeout(timer);
+      currentChild = null;
+      reject(e);
+    });
+  });
+
+  // 3. Cleanup temp installer
+  if (installerPath !== bundledInstaller) {
+    try { fs.unlinkSync(installerPath); } catch {}
+  }
+
+  // 4. Verify — refresh PATH from registry since current process doesn't see new PATH
+  const nodePath = findNodeAfterInstall();
+  if (!nodePath) {
+    throw new Error('Node.js 설치 실패 — node.exe를 찾을 수 없습니다. 수동으로 nodejs.org에서 설치해 주세요.');
+  }
+
+  onStatus(`Node.js ${NODE_VERSION} 설치 완료`);
+  return nodePath;
+}
+
+/**
+ * After MSI install, node is in Program Files but not in current process PATH.
+ * Search common locations to find node.exe.
+ */
+function findNodeAfterInstall() {
+  // Try current PATH first (in case it's already there)
+  try {
+    const p = execSync('where node 2>nul', { encoding: 'utf8' }).trim().split('\n')[0].trim();
+    if (p && fs.existsSync(p)) return path.dirname(p);
+  } catch {}
+
+  // Check standard install locations
+  const candidates = [
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'nodejs'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'node.exe'))) return dir;
+  }
+  return null;
+}
+
 // ── Pre-install Cleanup ────────────────────────────────────────────────────────
 
 /**
@@ -389,13 +634,18 @@ function killExistingProcesses() {
   // 3. Kill port 4096 (OpenCode server)
   killPort(OC_PORT);
 
-  // 4. Kill ALL pythonw.exe and python.exe from rag-platform venv via PowerShell
-  //    (wmic is deprecated/removed on Windows 11)
+  // 4. Kill ALL processes from rag-platform install directory via PowerShell
+  //    (python, pythonw, electron, node, opencode, etc.)
+  //    Exclude the current process (setup app) and its children
   try {
+    const myPid = process.pid;
+    const escapedInstallDir = INSTALL_DIR.replace(/\\/g, '\\\\');
     const psCmd = `
       Get-CimInstance Win32_Process | Where-Object {
-        ($_.Name -eq 'pythonw.exe' -or $_.Name -eq 'python.exe') -and
-        $_.ExecutablePath -and $_.ExecutablePath -like '*rag-platform*'
+        $_.ProcessId -ne ${myPid} -and $_.ParentProcessId -ne ${myPid} -and (
+          ($_.ExecutablePath -and $_.ExecutablePath -like '${escapedInstallDir}*') -or
+          ($_.CommandLine -and $_.CommandLine -like '*${escapedInstallDir}*')
+        )
       } | ForEach-Object {
         Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
       }
@@ -407,7 +657,7 @@ function killExistingProcesses() {
 
   // 5. Wait for file handles to be released
   try {
-    execSync('ping -n 3 127.0.0.1 >nul', { windowsHide: true });
+    execSync('ping -n 5 127.0.0.1 >nul', { windowsHide: true });
   } catch {}
 }
 
@@ -455,20 +705,53 @@ async function runInstall() {
     sendStatus('기존 프로세스 종료 중...');
     killExistingProcesses();
 
-    // Step 0: Check environment
+    // Resolved python command — updated by Step 0
+    let pythonCmd = 'python';
+
+    // Step 0: Check environment — install Python if missing
     await step(0, async () => {
       let pyVer, nodeVer;
-      try {
-        pyVer = execSync('python --version 2>&1', { encoding: 'utf8' }).trim();
-      } catch {
-        throw new Error('Python이 설치되어 있지 않습니다.');
+
+      // Try 'python' first, then 'py -3' as fallback (handles Windows Store alias issues)
+      const candidates = ['python', 'py -3', 'python3'];
+      let found = false;
+      for (const cmd of candidates) {
+        try {
+          pyVer = execSync(`${cmd} --version 2>&1`, { encoding: 'utf8' }).trim();
+          // Verify it's real Python (not Windows Store redirect)
+          const realPath = execSync(
+            `${cmd} -c "import sys; print(sys.executable)" 2>&1`,
+            { encoding: 'utf8' }
+          ).trim();
+          if (realPath.toLowerCase().includes('windowsapps')) continue;
+          pythonCmd = cmd;
+          found = true;
+          break;
+        } catch { /* try next */ }
       }
+
+      // Auto-install Python if not found
+      if (!found) {
+        sendStatus('Python이 감지되지 않음 — 자동 설치 시작...');
+        const pythonExe = await installPython((msg) => sendStatus(msg));
+        pythonCmd = pythonExe;
+        pyVer = execSync(`"${pythonExe}" --version 2>&1`, { encoding: 'utf8' }).trim();
+      }
+
       try {
         nodeVer = execSync('node --version 2>&1', { encoding: 'utf8' }).trim();
       } catch {
-        throw new Error('Node.js가 설치되어 있지 않습니다.');
+        if (OFFLINE) {
+          nodeVer = '(오프라인 — 불필요)';
+        } else {
+          sendStatus('Node.js가 감지되지 않음 — 자동 설치 시작...');
+          const nodeDir = await installNode((msg) => sendStatus(msg));
+          // Add to current process PATH so subsequent spawn calls can find node/npm
+          process.env.PATH = nodeDir + ';' + process.env.PATH;
+          nodeVer = execSync(`"${path.join(nodeDir, 'node.exe')}" --version 2>&1`, { encoding: 'utf8' }).trim();
+        }
       }
-      sendStatus(`${pyVer}, Node.js ${nodeVer}`);
+      sendStatus(`${pyVer}, Node.js ${nodeVer}${OFFLINE ? ' [오프라인]' : ''}`);
       return `${pyVer}, Node.js ${nodeVer}`;
     });
 
@@ -492,6 +775,12 @@ async function runInstall() {
       if (fs.existsSync(envSrc)) {
         fs.copyFileSync(envSrc, path.join(INSTALL_DIR, '.env'));
       }
+      // electron-builder excludes package.json from extraResources — ensure tray app entry point exists
+      const trayPkg = path.join(INSTALL_DIR, 'scripts', 'electron', 'package.json');
+      if (!fs.existsSync(trayPkg)) {
+        fs.mkdirSync(path.dirname(trayPkg), { recursive: true });
+        fs.writeFileSync(trayPkg, JSON.stringify({ name: 'rag-platform-tray', version: '1.0.0', main: 'main.js' }, null, 2));
+      }
       return `${INSTALL_DIR}`;
     });
 
@@ -500,24 +789,72 @@ async function runInstall() {
       const venvPath = path.join(INSTALL_DIR, '.venv');
       const venvPython = path.join(venvPath, 'Scripts', 'python.exe');
       const venvPip = path.join(venvPath, 'Scripts', 'pip.exe');
+      // Parse pythonCmd: 'py -3' → ['py', '-3'], full path → [path]
+      const cmdParts = pythonCmd.includes(path.sep) ? [pythonCmd] : pythonCmd.split(' ');
+
       if (fs.existsSync(venvPython) && fs.existsSync(venvPip)) {
-        // pip가 정상 동작하는지 확인
         try {
           execSync(`"${venvPip}" --version`, { encoding: 'utf8', timeout: 10000 });
           sendStatus('가상환경 이미 존재');
           return '이미 존재';
         } catch {
-          sendStatus('pip 손상 감지 — 복구 중...');
+          sendStatus('가상환경 손상 감지 — 재생성...');
+          fs.rmSync(venvPath, { recursive: true, force: true });
         }
       }
+
       if (!fs.existsSync(venvPython)) {
+        let created = false;
+
+        // Try 1: built-in venv module
         sendStatus('가상환경 생성 중...');
-        await runCommand('python', ['-m', 'venv', venvPath]);
+        try {
+          await runCommand(cmdParts[0], [...cmdParts.slice(1), '-m', 'venv', venvPath]);
+          created = true;
+        } catch (e1) {
+          console.log('[step2] venv failed:', e1.message);
+          fs.rmSync(venvPath, { recursive: true, force: true });
+        }
+
+        // Try 2: virtualenv package (more robust, handles broken venv module)
+        if (!created) {
+          sendStatus('virtualenv으로 재시도...');
+          try {
+            await runCommand(cmdParts[0], [...cmdParts.slice(1), '-m', 'pip', 'install', '--user', 'virtualenv']);
+            await runCommand(cmdParts[0], [...cmdParts.slice(1), '-m', 'virtualenv', venvPath]);
+            created = true;
+          } catch (e2) {
+            console.log('[step2] virtualenv failed:', e2.message);
+            fs.rmSync(venvPath, { recursive: true, force: true });
+          }
+        }
+
+        // Try 3: venv --without-pip + get-pip.py
+        if (!created) {
+          sendStatus('최소 가상환경 생성 시도...');
+          try {
+            await runCommand(cmdParts[0], [...cmdParts.slice(1), '-m', 'venv', '--without-pip', venvPath]);
+            created = true;
+          } catch (e3) {
+            fs.rmSync(venvPath, { recursive: true, force: true });
+            throw new Error(`가상환경 생성 실패. Python을 python.org에서 재설치해주세요.\n(${e3.message})`);
+          }
+        }
       }
-      // pip 확실히 설치/복구
+
+      // Ensure pip is available
       sendStatus('pip 설치 확인 중...');
-      await runCommand(venvPython, ['-m', 'ensurepip', '--upgrade']);
-      await runCommand(venvPython, ['-m', 'pip', 'install', '--upgrade', 'pip']);
+      if (!fs.existsSync(venvPip)) {
+        const getPipPath = path.join(INSTALL_DIR, '_get-pip.py');
+        await runCommand('curl', ['-sL', 'https://bootstrap.pypa.io/get-pip.py', '-o', getPipPath]);
+        await runCommand(venvPython, [getPipPath]);
+        try { fs.unlinkSync(getPipPath); } catch {}
+      } else {
+        try {
+          await runCommand(venvPython, ['-m', 'ensurepip', '--upgrade']);
+        } catch { /* ok if ensurepip missing */ }
+        await runCommand(venvPython, ['-m', 'pip', 'install', '--upgrade', 'pip']);
+      }
       return '생성 완료';
     });
 
@@ -544,21 +881,23 @@ async function runInstall() {
 
       const pip = path.join(INSTALL_DIR, '.venv', 'Scripts', 'pip.exe');
       const pipStatus = line => sendStatus(line.slice(0, 80));
+      const wheelsDir = path.join(BUNDLE_DIR, 'wheels');
+      const offlineFlags = OFFLINE ? ['--no-index', '--find-links', wheelsDir] : [];
       switch (gpuType) {
         case 'cuda':
           sendStatus(`NVIDIA GPU: ${gpuInfo} — PyTorch + CUDA 설치 중...`);
           await runCommand(pip, [
-            'install', 'torch',
-            '--extra-index-url', 'https://download.pytorch.org/whl/cu128'
+            'install', ...offlineFlags, 'torch',
+            ...(OFFLINE ? [] : ['--extra-index-url', 'https://download.pytorch.org/whl/cu128'])
           ], { onOutput: pipStatus });
           return `NVIDIA GPU: ${gpuInfo}`;
         case 'directml':
           sendStatus(`AMD GPU: ${gpuInfo} — PyTorch + DirectML 설치 중...`);
-          await runCommand(pip, ['install', 'torch', 'torch-directml'], { onOutput: pipStatus });
+          await runCommand(pip, ['install', ...offlineFlags, 'torch', 'torch-directml'], { onOutput: pipStatus });
           return `AMD GPU: ${gpuInfo}`;
         default:
           sendStatus('GPU 미감지 — CPU 모드 PyTorch 설치 중...');
-          await runCommand(pip, ['install', 'torch'], { onOutput: pipStatus });
+          await runCommand(pip, ['install', ...offlineFlags, 'torch'], { onOutput: pipStatus });
           return 'CPU 모드';
       }
     });
@@ -571,7 +910,11 @@ async function runInstall() {
       if (!fs.existsSync(reqFile)) {
         throw new Error(`requirements.txt 파일을 찾을 수 없습니다: ${reqFile}`);
       }
-      await runCommand(pip, ['install', '-r', reqFile], {
+      const wheelsDir = path.join(BUNDLE_DIR, 'wheels');
+      const installArgs = OFFLINE
+        ? ['install', '--no-index', '--find-links', wheelsDir, '-r', reqFile]
+        : ['install', '-r', reqFile];
+      await runCommand(pip, installArgs, {
         onOutput: line => sendStatus(line.slice(0, 80))
       });
       return '설치 완료';
@@ -579,17 +922,59 @@ async function runInstall() {
 
     // Step 5: npm packages (OpenCode LLM server)
     await step(5, async () => {
-      sendStatus('npm 패키지 설치 중...');
-      await runCommand('npm', ['install', '--omit=dev'], {
-        cwd: INSTALL_DIR, shell: true,
-        onOutput: line => sendStatus(line.slice(0, 80))
-      });
+      const destNM = path.join(INSTALL_DIR, 'node_modules');
+
+      if (OFFLINE) {
+        // 오프라인: 번들된 node_modules 복사 (robocopy로 빠르게)
+        sendStatus('node_modules 복사 중...');
+        const bundledNM = path.join(BUNDLE_DIR, 'node_modules');
+        try {
+          await runCommand('robocopy', [bundledNM, destNM, '/E', '/MT:8', '/NFL', '/NDL', '/NJH', '/NJS'], {
+            shell: true,
+            onOutput: line => sendStatus(`복사 중... ${line.slice(0, 60)}`)
+          });
+        } catch (e) {
+          // robocopy: exit codes 0-7 are success
+          if (e.message && /Exit code [0-7]$/.test(e.message)) {
+            // success — robocopy uses non-zero codes for info
+          } else if (e.message && /Exit code \d+/.test(e.message)) {
+            const code = parseInt(e.message.match(/Exit code (\d+)/)[1]);
+            if (code <= 7) { /* success */ }
+            else throw e;
+          } else {
+            // Fallback: use copyDirSync
+            sendStatus('robocopy 실패 — 직접 복사 중...');
+            copyDirSync(bundledNM, destNM);
+          }
+        }
+      } else {
+        // 온라인: npm install
+        sendStatus('npm 패키지 설치 중...');
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            await runCommand('npm', ['install', '--omit=dev'], {
+              cwd: INSTALL_DIR, shell: true,
+              onOutput: line => sendStatus(line.slice(0, 80))
+            });
+            break;
+          } catch (e) {
+            if (e.message.includes('EBUSY') && attempt < 3) {
+              sendStatus(`파일 잠금 감지 — ${attempt * 3}초 후 재시도 (${attempt}/3)...`);
+              killExistingProcesses();
+              await sleep(attempt * 3000);
+            } else {
+              throw e;
+            }
+          }
+        }
+      }
+
       // Verify electron was installed
-      const electronExe = path.join(INSTALL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+      const electronExe = path.join(destNM, 'electron', 'dist', 'electron.exe');
       if (!fs.existsSync(electronExe)) {
         throw new Error('electron 설치 실패 — node_modules/electron/dist/electron.exe 없음');
       }
-      return '설치 완료';
+      return OFFLINE ? '복사 완료' : '설치 완료';
     });
 
     // Step 6: OpenCode auth
@@ -666,7 +1051,7 @@ async function runInstall() {
       return '모델 설정 완료';
     });
 
-    // Step 8: Register tray app
+    // Step 8: Register tray app & start servers
     await step(8, async () => {
       // Move uninstall.bat -> _uninstall.bat
       const uninstSrc = path.join(INSTALL_DIR, 'uninstall.bat');
@@ -684,7 +1069,7 @@ async function runInstall() {
         ]);
       }
 
-      // Start tray app
+      // Start tray app (which auto-starts servers via --autostart)
       const electronExe = path.join(INSTALL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
       const electronApp = path.join(INSTALL_DIR, 'scripts', 'electron');
       if (fs.existsSync(electronExe)) {
@@ -696,15 +1081,37 @@ async function runInstall() {
         sendStatus('electron.exe 없음 — 트레이 앱 건너뜀');
         console.log('[step8] electron.exe not found at:', electronExe);
       }
-      return fs.existsSync(electronExe) ? '등록 완료' : 'electron.exe 없음';
+
+      // Wait for both servers to come up (up to 60 seconds)
+      sendStatus('서버 시작 대기 중...');
+      let serversReady = false;
+      for (let i = 0; i < 60; i++) {
+        if (cancelled) throw new Error('취소됨');
+        const ragUp = await isPortOpen(RAG_PORT);
+        const ocUp = await isPortOpen(OC_PORT);
+        if (ragUp && ocUp) {
+          serversReady = true;
+          break;
+        }
+        const waiting = [];
+        if (!ocUp) waiting.push('OpenCode');
+        if (!ragUp) waiting.push('RAG');
+        sendStatus(`서버 시작 대기 중... (${waiting.join(', ')})`);
+        await sleep(1000);
+      }
+
+      if (serversReady) {
+        return '서버 시작 완료';
+      } else {
+        return '트레이 등록 완료 (서버 시작 지연)';
+      }
     });
 
     // Write install marker
     fs.writeFileSync(path.join(INSTALL_DIR, '.installed'), new Date().toISOString(), 'utf8');
 
-    // Done
-    sendToRenderer('complete', { message: '설치가 완료되었습니다!' });
-    setTimeout(() => app.quit(), 5000);
+    // Done — no auto-quit, wait for user to click the button
+    sendToRenderer('complete', { message: '설치가 완료되었습니다! 브라우저에서 자동으로 열립니다.' });
   } catch (e) {
     // Clean up OpenCode process if still running
     if (ocProc) { try { ocProc.kill(); } catch {} }
@@ -763,12 +1170,19 @@ async function uninstallStopServer() {
   killPort(OC_PORT);
 
   // Kill ALL processes running from inside the rag-platform install dir
-  // (python, pythonw, electron, node, etc.)
+  // (python, pythonw, electron, node, tray app, etc.)
+  // Exclude the current process (setup app) and its children
   try {
+    const myPid = process.pid;
     const escapedDir = INSTALL_DIR.replace(/\\/g, '\\\\');
     const psCmd = [
       'Get-CimInstance Win32_Process',
-      '| Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like \'' + escapedDir + '*\' }',
+      '| Where-Object {',
+      '  $_.ProcessId -ne ' + myPid + ' -and $_.ParentProcessId -ne ' + myPid + ' -and (',
+      '  ($_.ExecutablePath -and $_.ExecutablePath -like \'' + escapedDir + '*\') -or',
+      '  ($_.CommandLine -and $_.CommandLine -like \'*' + escapedDir + '*\')',
+      '  )',
+      '}',
       '| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
     ].join(' ');
     execSync('powershell -NoProfile -Command "' + psCmd + '"', {

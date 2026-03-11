@@ -98,6 +98,7 @@ function killPort(port) {
 
 let tray = null;
 let running = false;
+let starting = false;   // guard against concurrent startServers() calls
 let ocProc = null;
 let ragProc = null;
 let pollTimer = null;
@@ -125,13 +126,13 @@ function updateTray() {
 function buildContextMenu() {
   return Menu.buildFromTemplate([
     {
-      label: '\uc11c\ubc84 \uc2dc\uc791',
-      enabled: !running,
+      label: starting ? '\uc11c\ubc84 \uc2dc\uc791 \uc911...' : '\uc11c\ubc84 \uc2dc\uc791',
+      enabled: !running && !starting,
       click: startServers,
     },
     {
       label: '\uc11c\ubc84 \uc885\ub8cc',
-      enabled: running,
+      enabled: running && !starting,
       click: stopServers,
     },
     {
@@ -152,38 +153,50 @@ function openBrowser() {
 }
 
 async function startServers() {
-  if (running) return;
+  if (running || starting) return;
+  starting = true;
 
   try {
-    // Start OpenCode LLM server
-    ocProc = spawn('npx', ['opencode', 'serve'], {
-      cwd: PROJECT_ROOT,
-      shell: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    ocProc.on('error', () => {});
-    ocProc.on('exit', () => { ocProc = null; });
+    // Skip if ports are already in use (external process or previous spawn)
+    const ocAlready = await isPortOpen(OC_PORT);
+    const ragAlready = await isPortOpen(RAG_PORT);
 
-    // Wait for OpenCode port to be ready (up to 30 seconds)
-    for (let i = 0; i < 30; i++) {
-      if (await isPortOpen(OC_PORT)) break;
-      await sleep(1000);
+    // Start OpenCode LLM server only if not already running
+    if (!ocAlready) {
+      // Kill any leftover process on the port first
+      killPort(OC_PORT);
+      ocProc = spawn('npx', ['opencode', 'serve'], {
+        cwd: PROJECT_ROOT,
+        shell: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      ocProc.on('error', () => {});
+      ocProc.on('exit', () => { ocProc = null; });
+
+      // Wait for OpenCode port to be ready (up to 30 seconds)
+      for (let i = 0; i < 30; i++) {
+        if (await isPortOpen(OC_PORT)) break;
+        await sleep(1000);
+      }
     }
 
-    // Start RAG web server
-    ragProc = spawn(VENV_PYTHON, [RUN_WEB], {
-      cwd: PROJECT_ROOT,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    ragProc.on('error', () => {});
-    ragProc.on('exit', () => { ragProc = null; });
+    // Start RAG web server only if not already running
+    if (!ragAlready) {
+      killPort(RAG_PORT);
+      ragProc = spawn(VENV_PYTHON, [RUN_WEB], {
+        cwd: PROJECT_ROOT,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      ragProc.on('error', () => {});
+      ragProc.on('exit', () => { ragProc = null; });
 
-    // Wait for RAG port to be ready (up to 30 seconds)
-    for (let i = 0; i < 30; i++) {
-      if (await isPortOpen(RAG_PORT)) break;
-      await sleep(1000);
+      // Wait for RAG port to be ready (up to 30 seconds)
+      for (let i = 0; i < 30; i++) {
+        if (await isPortOpen(RAG_PORT)) break;
+        await sleep(1000);
+      }
     }
 
     running = await isPortOpen(RAG_PORT) && await isPortOpen(OC_PORT);
@@ -193,6 +206,7 @@ async function startServers() {
       openBrowser();
     }
   } catch (_) {}
+  starting = false;
 }
 
 async function stopServers() {

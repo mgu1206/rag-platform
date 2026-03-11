@@ -148,22 +148,33 @@ class Generator:
 
         try:
             system_prompt = self._build_system_prompt(question_type)
-            response, used_session_id = self._call_llm(user_message, system_prompt, session_id)
+            response, used_session_id, debug = self._call_llm(user_message, system_prompt, session_id)
+            # 세션 정리 (누적 방지)
+            try:
+                self.delete_session(used_session_id)
+            except Exception:
+                pass
             return {
                 "answer": response,
                 "citations": self._extract_citations(chunks),
                 "question_type": question_type,
                 "session_id": used_session_id,
                 "error": None,
+                "debug": debug,
             }
         except Exception as e:
             logger.error("LLM 호출 실패: %s", e)
+            try:
+                self.delete_session(session_id)
+            except Exception:
+                pass
             return {
                 "answer": f"LLM 호출에 실패했습니다: {e}",
                 "citations": self._extract_citations(chunks),
                 "question_type": question_type,
                 "session_id": session_id,
                 "error": str(e),
+                "debug": {"error": str(e)},
             }
 
     def _build_system_prompt(self, question_type: str) -> str:
@@ -184,41 +195,84 @@ class Generator:
             parts.append(f"{header}\n{chunk['text']}")
         return "\n\n".join(parts)
 
-    def _call_llm(self, user_message: str, system_prompt: str, session_id: str) -> tuple[str, str]:
-        """OpenCode server API 호출. 세션 만료 시 자동 재생성 후 재시도.
+    def _call_llm(self, user_message: str, system_prompt: str, session_id: str) -> tuple[str, str, dict]:
+        """OpenCode server 동기 /message API 호출.
 
-        반환: (응답 텍스트, 사용된 session_id)
+        반환: (응답 텍스트, 사용된 session_id, 디버그 정보)
+        빈 응답 시 새 세션으로 최대 2회 재시도.
         """
+        import time as _time
+
         payload = {
             "model": {
-                "providerID": "openai",
-                "modelID": "gpt-5.2",
-                "effort": "high",
+                "providerID": self.provider,
+                "modelID": self.model,
             },
             "parts": [
                 {"type": "text", "text": system_prompt, "role": "system"},
                 {"type": "text", "text": user_message, "role": "user"},
             ],
+            # OpenCode 에이전트 tool 정의 비활성화 → ~14,800 input 토큰 절약
+            "tools": {
+                "read": False, "write": False, "edit": False, "multiedit": False,
+                "bash": False, "glob": False, "grep": False, "webfetch": False,
+                "task": False, "skill": False, "todoread": False, "todowrite": False,
+            },
         }
 
-        resp = requests.post(
-            f"{self.base_url}/session/{session_id}/message",
-            json=payload,
-            timeout=120,
-        )
-
-        # 세션 만료(404/410) → 새 세션 생성 후 1회 재시도
-        if resp.status_code in (404, 410):
-            logger.warning("세션 만료(%d), 새 세션으로 재시도: %s", resp.status_code, session_id)
-            session_id = self.create_session()
+        debug = {"retries": 0, "empty_responses": 0, "status_codes": [], "tokens": None, "model": self.model}
+        max_retries = 2
+        for attempt in range(max_retries + 1):
+            t0 = _time.time()
             resp = requests.post(
                 f"{self.base_url}/session/{session_id}/message",
                 json=payload,
-                timeout=120,
+                timeout=300,
             )
+            llm_time = _time.time() - t0
+            debug["status_codes"].append(resp.status_code)
+            debug["llm_time"] = round(llm_time, 1)
 
-        resp.raise_for_status()
-        return self._parse_response(resp), session_id
+            # 세션 만료(404/410) → 새 세션 생성 후 재시도
+            if resp.status_code in (404, 410):
+                logger.warning("세션 만료(%d), 새 세션으로 재시도: %s", resp.status_code, session_id)
+                debug["retries"] += 1
+                session_id = self.create_session()
+                continue
+
+            resp.raise_for_status()
+
+            # 빈 응답 → 새 세션으로 재시도
+            if not resp.text.strip():
+                debug["empty_responses"] += 1
+                if attempt < max_retries:
+                    logger.warning("빈 응답 수신 (시도 %d/%d), 새 세션으로 재시도", attempt + 1, max_retries + 1)
+                    debug["retries"] += 1
+                    try:
+                        self.delete_session(session_id)
+                    except Exception:
+                        pass
+                    session_id = self.create_session()
+                    continue
+                raise ValueError("LLM 서버에서 빈 응답을 받았습니다. 다시 시도해주세요.")
+
+            # 토큰 정보 추출
+            try:
+                data = resp.json()
+                tokens = data.get("info", {}).get("tokens", {})
+                if tokens:
+                    debug["tokens"] = {
+                        "input": tokens.get("input", 0),
+                        "output": tokens.get("output", 0),
+                        "cache_read": tokens.get("cache", {}).get("read", 0),
+                        "total": tokens.get("total", 0),
+                    }
+            except Exception:
+                pass
+
+            return self._parse_response(resp), session_id, debug
+
+        raise ValueError("LLM 서버에서 빈 응답을 받았습니다. 다시 시도해주세요.")
 
     def send_message_async(
         self,
@@ -246,14 +300,19 @@ class Generator:
 
         payload = {
             "model": {
-                "providerID": "openai",
-                "modelID": "gpt-5.2",
-                "effort": "high",
+                "providerID": self.provider,
+                "modelID": self.model,
             },
             "system": system_prompt,
             "parts": [
                 {"type": "text", "text": user_message},
             ],
+            # OpenCode 에이전트 tool 정의 비활성화 → ~14,800 input 토큰 절약
+            "tools": {
+                "read": False, "write": False, "edit": False, "multiedit": False,
+                "bash": False, "glob": False, "grep": False, "webfetch": False,
+                "task": False, "skill": False, "todoread": False, "todowrite": False,
+            },
         }
 
         resp = requests.post(
@@ -281,6 +340,11 @@ class Generator:
 
         응답 parts 배열에서 type="text"인 항목의 text를 결합.
         """
+        raw = resp.text.strip()
+        if not raw:
+            logger.error("LLM 응답 body가 비어있음 (status=%d)", resp.status_code)
+            raise ValueError("LLM 서버에서 빈 응답을 받았습니다. 다시 시도해주세요.")
+
         data = resp.json()
         parts = data.get("parts", [])
 

@@ -63,6 +63,7 @@ class RAGPipeline:
             self.decomposer = QueryDecomposer(
                 base_url=LLM_BASE_URL,
                 model=QUERY_DECOMP_MODEL,
+                provider=LLM_PROVIDER,
             )
         else:
             self.decomposer = None
@@ -129,6 +130,7 @@ class RAGPipeline:
                 "elapsed": elapsed,
                 "error": None,
                 "sub_queries": None,
+                "debug": result.get("debug"),
             }
 
         # 0b. Query Decomposition
@@ -204,6 +206,7 @@ class RAGPipeline:
             "elapsed": elapsed,
             "error": result.get("error"),
             "sub_queries": sub_queries if len(sub_queries) > 1 else None,
+            "debug": result.get("debug"),
         }
 
     def query_stream(
@@ -243,6 +246,7 @@ class RAGPipeline:
                 "question_type": "chitchat",
                 "elapsed": elapsed,
                 "sub_queries": None,
+                "debug": result.get("debug"),
             }
             return
 
@@ -316,4 +320,5 @@ class RAGPipeline:
             "question_type": result["question_type"],
             "elapsed": elapsed,
             "sub_queries": sub_queries if len(sub_queries) > 1 else None,
+            "debug": result.get("debug"),
         }

@@ -11,11 +11,8 @@
     "appId": "com.ragplatform.setup",
     "productName": "RAG Platform Setup",
     "win": {
-      "target": "portable",
+      "target": "dir",
       "signAndEditExecutable": false
-    },
-    "portable": {
-      "artifactName": "RAG-Platform-Setup.exe"
     },
     "files": [
       "main.js",
@@ -59,6 +56,25 @@
       {
         "from": "../../uninstall.bat",
         "to": "app-source/uninstall.bat"
+      },
+      {
+        "from": "bundle/python-installer",
+        "to": "bundle/python-installer",
+        "filter": ["*.exe"]
+      },
+      {
+        "from": "bundle/node-installer",
+        "to": "bundle/node-installer",
+        "filter": ["*.msi"]
+      },
+      {
+        "from": "bundle/wheels",
+        "to": "bundle/wheels",
+        "filter": ["**/*.whl"]
+      },
+      {
+        "from": "bundle/node_modules",
+        "to": "bundle/node_modules"
       }
     ]
   }

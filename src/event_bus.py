@@ -14,6 +14,7 @@ _INTERESTING_TYPES = frozenset({
     "message.part.updated",
     "message.updated",
     "session.error",
+    "session.status",
 })
 
 
@@ -135,7 +136,7 @@ class EventBus:
         elif evt_type == "message.updated":
             info = props.get("info", {})
             session_id = info.get("sessionID")
-        elif evt_type == "session.error":
+        elif evt_type in ("session.error", "session.status"):
             session_id = props.get("sessionID")
 
         if not session_id:

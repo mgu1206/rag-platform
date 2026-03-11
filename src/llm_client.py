@@ -14,7 +14,7 @@ async def chat_completion(
     model: str,
     messages: list[dict[str, str]],
     temperature: float = 0.1,
-    timeout: float = 120.0,
+    timeout: float = 300.0,
 ) -> str:
     """OpenCode 세션 API를 통한 LLM 호출.
 
